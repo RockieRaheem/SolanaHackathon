@@ -2,6 +2,7 @@ from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
+from uuid import UUID
 
 from pydantic import AnyHttpUrl, Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -34,6 +35,8 @@ class Settings(BaseSettings):
     )
     database_ssl_mode: Literal["require", "verify-ca", "verify-full"] = "require"
     database_ssl_root_cert: Path | None = None
+    real_data_pilot_mode: bool = False
+    real_data_pilot_school_ids: str = ""
     supabase_url: AnyHttpUrl
     supabase_publishable_key: str = Field(alias="NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY")
     gemini_api_key: str | None = Field(default=None, alias="GEMINI_API_KEY")
@@ -70,7 +73,24 @@ class Settings(BaseSettings):
                 raise ValueError("DATABASE_SSL_ROOT_CERT must reference a readable file")
             self.database_ssl_root_cert = certificate.resolve()
 
+        try:
+            pilot_school_ids = self.pilot_school_ids
+        except ValueError as error:
+            raise ValueError("REAL_DATA_PILOT_SCHOOL_IDS must contain only UUIDs") from error
+        if self.real_data_pilot_mode and not pilot_school_ids:
+            raise ValueError(
+                "REAL_DATA_PILOT_MODE requires at least one REAL_DATA_PILOT_SCHOOL_IDS value"
+            )
+
         return self
+
+    @property
+    def pilot_school_ids(self) -> frozenset[UUID]:
+        return frozenset(
+            UUID(value.strip())
+            for value in self.real_data_pilot_school_ids.split(",")
+            if value.strip()
+        )
 
 
 @lru_cache

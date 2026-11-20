@@ -25,6 +25,7 @@ from harambeeone_api.integrations import router as integrations_router
 from harambeeone_api.learner_transfers import router as learner_transfers_router
 from harambeeone_api.onboarding import router as onboarding_router
 from harambeeone_api.periods import router as periods_router
+from harambeeone_api.pilot import router as pilot_router
 from harambeeone_api.portals import router as portals_router
 from harambeeone_api.reconciliation import router as reconciliation_router
 from harambeeone_api.reopening import router as reopening_router
@@ -63,6 +64,7 @@ app.include_router(students_router)
 app.include_router(accounts_router)
 app.include_router(onboarding_router)
 app.include_router(periods_router)
+app.include_router(pilot_router)
 app.include_router(portals_router)
 app.include_router(audit_router)
 app.include_router(billing_router)

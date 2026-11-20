@@ -1,0 +1,51 @@
+.pilot-banner {
+  margin: 18px 38px 0;
+  padding: 13px 16px;
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  border: 1px solid #edd49e;
+  background: #fffaf0;
+  color: #7b4a03;
+}
+
+.pilot-banner svg {
+  flex: 0 0 auto;
+  margin-top: 1px;
+}
+
+.pilot-banner strong,
+.pilot-banner span {
+  display: block;
+}
+
+.pilot-banner strong {
+  font-size: 12px;
+}
+
+.pilot-banner span {
+  margin-top: 3px;
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.pilot-restriction {
+  margin: 18px 0;
+  padding: 14px 16px;
+  border: 1px solid #edd49e;
+  background: #fffaf0;
+  color: #7b4a03;
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.pilot-restriction strong {
+  display: block;
+  margin-bottom: 3px;
+}
+
+@media (max-width: 760px) {
+  .pilot-banner {
+    margin: 14px 18px 0;
+  }
+}

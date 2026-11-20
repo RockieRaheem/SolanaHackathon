@@ -6,6 +6,7 @@ import { MetricCard, PageHeader, SectionHeader, Status } from '@/components/ui';
 import { clientFetch as fetch } from '@/lib/api/client';
 import { getSelectedPeriod, type AcademicPeriod } from '@/lib/period';
 import { getPrimarySchool, type School } from '@/lib/school';
+import { getPilotStatus, pilotBlocks, type PilotStatus } from '@/lib/pilot';
 
 const API = '/api/backend';
 type ReportOption = { key:string; title:string; description:string };
@@ -31,6 +32,7 @@ export default function ReportsClient() {
   const [report,setReport] = useState<Report|null>(null), [start,setStart] = useState(''), [end,setEnd] = useState('');
   const [classId,setClassId] = useState(''), [streamId,setStreamId] = useState(''), [channel,setChannel] = useState('');
   const [loading,setLoading] = useState(true), [exporting,setExporting] = useState(false), [error,setError] = useState('');
+  const [pilotStatus,setPilotStatus] = useState<PilotStatus|null>(null);
 
   const reportUrl = useCallback((kind:string, exportCsv=false) => {
     if (!school || !period) return '';
@@ -52,7 +54,8 @@ export default function ReportsClient() {
   },[reportUrl]);
 
   useEffect(() => {
-    Promise.all([getPrimarySchool(),getSelectedPeriod()]).then(async ([currentSchool,currentPeriod]) => {
+    Promise.all([getPrimarySchool(),getSelectedPeriod(),getPilotStatus()]).then(async ([currentSchool,currentPeriod,currentPilotStatus]) => {
+      setPilotStatus(currentPilotStatus);
       setSchool(currentSchool); setPeriod(currentPeriod); setStart(currentPeriod.opening_date); setEnd(currentPeriod.closing_date);
       const response = await fetch(`${API}/api/v1/reports/centre?school_id=${currentSchool.id}`,{cache:'no-store'});
       const body = await response.json().catch(() => null) as Catalog|{detail?:string}|null;
@@ -72,7 +75,9 @@ export default function ReportsClient() {
     finally { setExporting(false); }
   }
 
-  return <div className="report-centre"><PageHeader eyebrow="Finance · Management reporting" title="Bursar report centre" description="Operational and control reports calculated from the same learner ledger, payment, reconciliation and cash-up records." actions={<div className="page-actions no-print"><button className="btn" disabled={!report||exporting} onClick={()=>void exportCsv()}><Download size={16}/>{exporting?'Preparing…':'Download CSV'}</button><button className="btn primary" disabled={!report} onClick={()=>window.print()}><Printer size={16}/>Print report</button></div>}/>
+  const exportBlocked = pilotBlocks(pilotStatus,'bulk_export');
+  return <div className="report-centre"><PageHeader eyebrow="Finance · Management reporting" title="Bursar report centre" description="Operational and control reports calculated from the same learner ledger, payment, reconciliation and cash-up records." actions={<div className="page-actions no-print"><button className="btn" disabled={!report||exporting||exportBlocked} title={exportBlocked?'CSV export is disabled during the restricted pilot.':undefined} onClick={()=>void exportCsv()}><Download size={16}/>{exporting?'Preparing…':'Download CSV'}</button><button className="btn primary" disabled={!report} onClick={()=>window.print()}><Printer size={16}/>Print report</button></div>}/>
+    {exportBlocked&&<div className="pilot-restriction" role="note"><strong>Bulk export is disabled for this pilot.</strong>You can review reports on screen and print a controlled copy, but downloadable CSV files remain unavailable.</div>}
     {error&&<div className="form-error page-error" role="alert">{error}</div>}
     <form className="panel report-control no-print" onSubmit={generate}><div className="report-picker">
       <label><span>Report</span><select className="select-control" value={reportType} onChange={event=>setReportType(event.target.value)}>{catalog?.reports.map(item=><option value={item.key} key={item.key}>{item.title}</option>)}</select></label>

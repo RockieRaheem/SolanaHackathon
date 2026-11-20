@@ -11,6 +11,7 @@ import { AcademicPeriod, clearPeriods, getAcademicPeriods, getSelectedPeriod, se
 import { getDashboardBootstrap } from '@/lib/dashboard';
 import { createClient } from '@/lib/supabase/client';
 import { signOutAndRedirect } from '@/lib/sign-out';
+import { getPilotStatus, type PilotStatus } from '@/lib/pilot';
 
 const navGroups = [
   { label: 'Overview', items: [
@@ -63,6 +64,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const [periods, setPeriods] = useState<AcademicPeriod[]>([]);
   const [periodId, setPeriodId] = useState('');
   const [workspaceRevision, setWorkspaceRevision] = useState(0);
+  const [pilotStatus, setPilotStatus] = useState<PilotStatus|null>(null);
   useEffect(() => {
     if (authRoute || publicRoute || portalRoute) return;
     const workspace = dashboardRoute
@@ -72,6 +74,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       setSchoolName(school.unit_name ?? school.name); if (school.role) setUserRole(school.role);
       setPeriods(rows);
       if (rows.length) setPeriodId((await getSelectedPeriod()).id);
+      void getPilotStatus().then(setPilotStatus).catch(() => setPilotStatus(null));
     }).catch(reason => {
       if (reason instanceof SchoolLoadError && reason.status === 401) {
         clearPrimarySchool();
@@ -146,6 +149,10 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         <Link className="quick-action" href="/payments"><ReceiptText size={17} /> Record payment</Link>
         <div className="user-area"><button className="user-menu" onClick={() => setUserOpen(value => !value)} aria-expanded={userOpen}><span>{initials}</span><div><strong>{userName}</strong><small>{userEmail || `${userRole} · Active`}</small></div><ChevronDown size={14} /></button>{userOpen && <div className="user-dropdown"><div><strong>{userName}</strong><span>{userEmail || userRole}</span></div><button onClick={signOut}><LogOut size={16}/>Sign out</button></div>}</div>
       </header>
+      {pilotStatus?.restricted && <section className="pilot-banner" role="status" aria-label="Restricted real-data pilot">
+        <ShieldCheck size={18}/>
+        <div><strong>Restricted real-data pilot</strong><span>Core learner and bursar workflows are available. AI, public campaigns, external integrations, bulk CSV exports and provider messaging are disabled to reduce exposure while controls are being validated.</span></div>
+      </section>}
       <main className="page-canvas" key={workspaceRevision}>{children}</main>
     </div>
   </div>;

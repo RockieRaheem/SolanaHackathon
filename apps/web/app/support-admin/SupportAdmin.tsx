@@ -9,6 +9,7 @@ import NotificationCenter from '@/components/NotificationCenter';
 import { getSelectedPeriod } from '@/lib/period';
 import { getPrimarySchool, type School } from '@/lib/school';
 import { clientFetch as fetch } from '@/lib/api/client';
+import { getPilotStatus, pilotBlocks, type PilotStatus } from '@/lib/pilot';
 
 const API = '/api/backend';
 type Student = { id:string; admission_no:string; full_name:string };
@@ -43,6 +44,7 @@ export default function SupportAdmin() {
   const [busy, setBusy] = useState(false);
   const [guardianInvite, setGuardianInvite] = useState<{guardianId:string;email:string;path:string}|null>(null);
   const [candidates, setCandidates] = useState<Candidate[]>([]);
+  const [pilotStatus, setPilotStatus] = useState<PilotStatus|null>(null);
 
   const load = useCallback(async (schoolId:string, period:string) => {
     const [studentResponse, caseResponse, candidateResponse, destinationResponse] = await Promise.all([
@@ -61,10 +63,11 @@ export default function SupportAdmin() {
   }, []);
 
   useEffect(() => {
-    Promise.all([getPrimarySchool(), getSelectedPeriod()])
-      .then(([currentSchool, period]) => {
+    Promise.all([getPrimarySchool(), getSelectedPeriod(), getPilotStatus()])
+      .then(([currentSchool, period, currentPilotStatus]) => {
         setSchool(currentSchool);
         setPeriodId(period.id);
+        setPilotStatus(currentPilotStatus);
         return load(currentSchool.id, period.id);
       })
       .catch(reason => setError(reason.message ?? 'Learner support could not be loaded.'));
@@ -316,8 +319,11 @@ export default function SupportAdmin() {
   const pending = cases.reduce((sum, item) => sum + Number(item.pending_amount), 0);
   const obligationLimit = requirementId ? Number(requirements.find(item => item.id === requirementId)?.outstanding_amount ?? 0) : generalOutstanding;
 
+  const aiBlocked = pilotBlocks(pilotStatus, 'ai');
+  const publicationBlocked = pilotBlocks(pilotStatus, 'public_campaign');
   return <><NotificationCenter compact/>
     <PageHeader eyebrow="Learner support · Controlled assistance" title="Harambee Support" description="Refer verified arrears, review guardian-authored cases and publish only guardian-approved campaigns." actions={<div className="page-header-actions"><Link className="btn" href="/support" target="_blank">Public portal <ExternalLink size={15}/></Link>{school?.role === 'owner' && <button className="btn" onClick={() => setModal('destination')}>Payment methods</button>}<button className="btn" onClick={openCreate} disabled={!students.length}><Plus size={16}/>Staff-assisted case</button></div>}/>
+    {(aiBlocked||publicationBlocked)&&<div className="pilot-restriction" role="note"><strong>Private casework remains available during this pilot.</strong>AI review and donor-portal publication are disabled. Staff can still prepare cases, capture consent, review evidence and request guardian changes privately.</div>}
     {error && <div className="form-error page-error">{error}<button onClick={() => setError('')}><X size={15}/></button></div>}
     {notice && <div className="success-banner">{notice}</div>}
 
@@ -373,11 +379,11 @@ export default function SupportAdmin() {
           <div className="support-case-actions">
             {!selected.consent && <button className="btn" onClick={() => { setModalError(''); setModal('consent'); }}>Record consent</button>}
             {selected.guardian_authored && selected.status === 'submitted' && ['owner','bursar'].includes(school?.role ?? '') && <button className="btn" disabled={busy} onClick={() => reviewDecision('request_changes')}>Request changes</button>}
-            {selected.consent?.gemma_processing && !selected.ai_review && selected.status === 'submitted' && ['owner','bursar'].includes(school?.role ?? '') && <button className="btn" disabled={busy} onClick={review}>{busy ? 'Running safety review…' : 'Run optional Gemma review'}</button>}
-            {selected.guardian_authored && selected.status === 'submitted' && school?.role === 'owner' && <button className="btn primary" disabled={busy} onClick={approveAndPublish}>{busy ? 'Publishing…' : 'Approve & publish to donor portal'}</button>}
-            {selected.guardian_authored && selected.status === 'approved' && school?.role === 'owner' && <button className="btn primary" disabled={busy} onClick={publish}>Publish campaign</button>}
-            {!selected.guardian_authored && selected.consent && !selected.ai_review && <button className="btn primary" disabled={busy} onClick={review}>Run Gemma review</button>}
-            {!selected.guardian_authored && selected.ai_review && selected.status === 'review' && school?.role === 'owner' && <button className="btn primary" disabled={busy} onClick={publish}>Approve & publish</button>}
+            {selected.consent?.gemma_processing && !selected.ai_review && selected.status === 'submitted' && ['owner','bursar'].includes(school?.role ?? '') && <button className="btn" disabled={busy||aiBlocked} title={aiBlocked?'AI review is disabled during the restricted pilot.':undefined} onClick={review}>{busy ? 'Running safety review…' : 'Run optional Gemma review'}</button>}
+            {selected.guardian_authored && selected.status === 'submitted' && school?.role === 'owner' && <button className="btn primary" disabled={busy||publicationBlocked} title={publicationBlocked?'Public campaigns are disabled during the restricted pilot.':undefined} onClick={approveAndPublish}>{busy ? 'Publishing…' : 'Approve & publish to donor portal'}</button>}
+            {selected.guardian_authored && selected.status === 'approved' && school?.role === 'owner' && <button className="btn primary" disabled={busy||publicationBlocked} title={publicationBlocked?'Public campaigns are disabled during the restricted pilot.':undefined} onClick={publish}>Publish campaign</button>}
+            {!selected.guardian_authored && selected.consent && !selected.ai_review && <button className="btn primary" disabled={busy||aiBlocked} title={aiBlocked?'AI review is disabled during the restricted pilot.':undefined} onClick={review}>Run Gemma review</button>}
+            {!selected.guardian_authored && selected.ai_review && selected.status === 'review' && school?.role === 'owner' && <button className="btn primary" disabled={busy||publicationBlocked} title={publicationBlocked?'Public campaigns are disabled during the restricted pilot.':undefined} onClick={publish}>Approve & publish</button>}
             {selected.status === 'submitted' && school?.role !== 'owner' && <span className="support-owner-note">An institution owner must give final approval.</span>}
             {['published','funded','closed'].includes(selected.status) && <><Link className="btn" href={`/support/${selected.public_code}`} target="_blank">Public record <ExternalLink size={14}/></Link><button className="btn" onClick={() => { setModalError(''); setModal('proof'); }}>Add proof update</button></>}
           </div>

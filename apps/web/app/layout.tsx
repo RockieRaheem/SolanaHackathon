@@ -9,6 +9,7 @@ import './notifications.css';
 import './outcomes.css';
 import './donor-timeline.css';
 import './assistant.css';
+import './pilot.css';
 import './payment-desk.css';
 import './receipt-controls.css';
 import './reconciliation-controls.css';

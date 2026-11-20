@@ -26,6 +26,7 @@ from harambeeone_api.models import (
     SupportPledge,
     SupportReferral,
 )
+from harambeeone_api.pilot import is_restricted_pilot_school, require_pilot_feature
 from harambeeone_api.schemas import DonorAssistantRequest, GuardianAssistantRequest
 
 router = APIRouter(prefix="/api/v1/support", tags=["support assistants"])
@@ -331,6 +332,7 @@ def guardian_general_assistant(
     )
     if account is None:
         raise HTTPException(status_code=403, detail="Activate your guardian workspace first")
+    require_pilot_feature(account.school_id, "ai")
     _assert_safe_question(payload.question, private_terms=[])
     published = session.scalars(
         select(SupportCase)
@@ -356,6 +358,7 @@ def guardian_general_assistant(
                 "status": item.status,
             }
             for item in published
+            if not is_restricted_pilot_school(item.school_id)
         ],
         "privacy_rule": "Do not put learner names or private family details in the question.",
     }
@@ -398,6 +401,7 @@ def guardian_assistant(
     )
     if referral is None:
         raise HTTPException(status_code=404, detail="Support referral not found")
+    require_pilot_feature(referral.school_id, "ai")
     if not referral.gemma_processing or not referral.cross_border_processing:
         raise HTTPException(
             status_code=409,
@@ -480,6 +484,8 @@ def donor_assistant(
         )
         if support_case is None:
             raise HTTPException(status_code=404, detail="Public campaign not found")
+    if support_case is not None:
+        require_pilot_feature(support_case.school_id, "ai")
     private_terms = _private_terms(session, support_case.student_id) if support_case else []
     _assert_safe_question(payload.question, private_terms=[])
     outcomes = []
@@ -512,6 +518,7 @@ def donor_assistant(
                 .order_by(SupportCase.published_at.desc())
                 .limit(12)
             ).all()
+            if not is_restricted_pilot_school(item.school_id)
         ],
         "campaign": (
             {

@@ -14,6 +14,7 @@ from harambeeone_api.models import (
     SupportNotificationOutbox,
     SupportNotificationRead,
 )
+from harambeeone_api.pilot import is_restricted_pilot_school
 
 router = APIRouter(prefix="/api/v1/notifications", tags=["notifications"])
 
@@ -54,25 +55,26 @@ def emit_support_notification(
     )
     session.add(notification)
     session.flush()
-    session.add(
-        SupportNotificationOutbox(
-            notification_id=notification.id,
-            payload_json=json.dumps(
-                {
-                    "notification_id": str(notification.id),
-                    "recipient_type": recipient_type,
-                    "recipient_user_id": (
-                        str(recipient_auth_user_id) if recipient_auth_user_id else None
-                    ),
-                    "recipient_email": notification.recipient_email,
-                    "event_type": event_type,
-                    "title": title,
-                    "body": body,
-                    "href": href,
-                }
-            ),
+    if not is_restricted_pilot_school(school_id):
+        session.add(
+            SupportNotificationOutbox(
+                notification_id=notification.id,
+                payload_json=json.dumps(
+                    {
+                        "notification_id": str(notification.id),
+                        "recipient_type": recipient_type,
+                        "recipient_user_id": (
+                            str(recipient_auth_user_id) if recipient_auth_user_id else None
+                        ),
+                        "recipient_email": notification.recipient_email,
+                        "event_type": event_type,
+                        "title": title,
+                        "body": body,
+                        "href": href,
+                    }
+                ),
+            )
         )
-    )
     return notification
 
 

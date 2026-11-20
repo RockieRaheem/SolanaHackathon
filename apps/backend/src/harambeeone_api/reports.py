@@ -37,6 +37,7 @@ from harambeeone_api.models import (
     StudentRequirement,
 )
 from harambeeone_api.periods import resolve_period
+from harambeeone_api.pilot import require_pilot_feature
 
 router = APIRouter(prefix="/api/v1/reports", tags=["reports"])
 
@@ -808,6 +809,8 @@ def export_report_centre(
     session: Session = Depends(get_session),
     context: SchoolContext = Depends(require_permission("reports:read")),
 ):
+    context.assert_school(school_id)
+    require_pilot_feature(context.school_id, "bulk_export")
     report = _centre_report(
         session,
         report_type,

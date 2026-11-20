@@ -32,6 +32,7 @@ from harambeeone_api.models import (
     School,
     Student,
 )
+from harambeeone_api.pilot import is_restricted_pilot_school, require_pilot_feature
 from harambeeone_api.schemas import (
     IntegrationClientCreate,
     IntegrationImportCreate,
@@ -56,6 +57,7 @@ def _utc(value: datetime) -> datetime:
 
 
 def _owner(context: SchoolContext) -> None:
+    require_pilot_feature(context.school_id, "external_integration")
     if context.role != "owner":
         raise HTTPException(
             status_code=403, detail="Only the section owner can manage integrations"
@@ -106,6 +108,7 @@ def get_integration_context(
         or (client.expires_at is not None and _utc(client.expires_at) <= now)
     ):
         raise HTTPException(status_code=401, detail="Integration credential is invalid or expired")
+    require_pilot_feature(client.school_id, "external_integration")
     window = client.request_window_started_at
     if window is None or _utc(window) <= now - timedelta(minutes=1):
         client.request_window_started_at = now
@@ -174,6 +177,8 @@ def enqueue_integration_event(
             IntegrationWebhookSubscription.status == "active",
         )
     ).all()
+    if is_restricted_pilot_school(school_id):
+        return event
     for subscription in subscriptions:
         if event_type in json.loads(subscription.event_types_json):
             session.add(
@@ -228,6 +233,12 @@ def _post_webhook(url: str, body: bytes, headers: dict[str, str]) -> tuple[int, 
 
 def _deliver(session: Session, delivery: IntegrationDelivery) -> IntegrationDelivery:
     if delivery.status == "delivered":
+        return delivery
+    if is_restricted_pilot_school(delivery.school_id):
+        delivery.status = "abandoned"
+        delivery.last_error = "External delivery is disabled in restricted pilot mode"
+        delivery.last_attempt_at = datetime.now(UTC)
+        session.commit()
         return delivery
     subscription = session.get(IntegrationWebhookSubscription, delivery.subscription_id)
     event = session.get(IntegrationOutboxEvent, delivery.event_id)
@@ -317,6 +328,7 @@ def integration_overview(
     session: Session = Depends(get_session),
     context: SchoolContext = Depends(require_permission("integrations:read")),
 ):
+    require_pilot_feature(context.school_id, "external_integration")
     clients = session.scalars(
         select(IntegrationClient)
         .where(IntegrationClient.school_id == context.school_id)

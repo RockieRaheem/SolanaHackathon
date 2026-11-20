@@ -49,6 +49,7 @@ from harambeeone_api.models import (
     SupportReferral,
 )
 from harambeeone_api.periods import resolve_period
+from harambeeone_api.pilot import is_restricted_pilot_school, require_pilot_feature
 from harambeeone_api.schemas import (
     GuardianAcknowledgementCreate,
     GuardianCampaignMediaSubmit,
@@ -430,6 +431,8 @@ def _public_campaign(session: Session, public_code: str) -> SupportCase:
     )
     if support_case is None:
         raise HTTPException(status_code=404, detail="Campaign not found")
+    if is_restricted_pilot_school(support_case.school_id):
+        raise HTTPException(status_code=404, detail="Campaign not found")
     return support_case
 
 
@@ -597,6 +600,7 @@ def _create_pledge(
     )
     if support_case is None:
         raise HTTPException(status_code=404, detail="Open campaign not found")
+    require_pilot_feature(support_case.school_id, "public_campaign")
     _expire_abandoned_solana_intents(session, support_case.id)
     existing = session.scalar(
         select(SupportPledge).where(
@@ -1607,6 +1611,7 @@ def list_public_campaigns(session: Session = Depends(get_session)):
         .where(SupportCase.status.in_(("published", "funded", "closed")))
         .order_by(SupportCase.published_at.desc())
     ).all()
+    cases = [item for item in cases if not is_restricted_pilot_school(item.school_id)]
     changed = False
     for item in cases:
         before = (item.target_amount, item.status)
@@ -1712,6 +1717,7 @@ def _create_solana_intent(
     )
     if support_case is None:
         raise HTTPException(status_code=404, detail="Open campaign not found")
+    require_pilot_feature(support_case.school_id, "public_campaign")
     _expire_abandoned_solana_intents(session, support_case.id)
     existing = session.scalar(
         select(SupportPledge).where(
@@ -1820,6 +1826,7 @@ def _confirm_solana_intent(
     )
     if support_case is None:
         raise HTTPException(status_code=404, detail="Campaign not found")
+    require_pilot_feature(support_case.school_id, "public_campaign")
     pledge = session.scalar(
         select(SupportPledge)
         .where(
@@ -2712,6 +2719,7 @@ def review_support_case(
     session: Session = Depends(get_session),
     context: SchoolContext = Depends(require_permission("support:write")),
 ):
+    require_pilot_feature(context.school_id, "ai")
     support_case = _private_case(session, case_id, context.school_id)
     consent = _active_consent(session, case_id)
     if consent is None or not consent.gemma_processing or not consent.cross_border_processing:
@@ -2852,6 +2860,7 @@ def publish_support_case(
     session: Session = Depends(get_session),
     context: SchoolContext = Depends(require_permission("support:approve")),
 ):
+    require_pilot_feature(context.school_id, "public_campaign")
     support_case = _private_case(session, case_id, context.school_id)
     if support_case.status in {"published", "funded", "closed"}:
         return {"public_code": support_case.public_code, "status": support_case.status}

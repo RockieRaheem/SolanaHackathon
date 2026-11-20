@@ -44,6 +44,7 @@ from harambeeone_api.models import (
     StudentRequirement,
 )
 from harambeeone_api.periods import resolve_period
+from harambeeone_api.pilot import require_pilot_feature
 from harambeeone_api.schemas import (
     ArrearAccount,
     ArrearsFollowUpCreate,
@@ -873,6 +874,8 @@ def arrears_worklist_csv(
     session: Session = Depends(get_session),
     context: SchoolContext = Depends(require_permission("fees:read")),
 ):
+    context.assert_school(school_id)
+    require_pilot_feature(context.school_id, "bulk_export")
     register = list_arrears(
         school_id,
         period_id,

@@ -4,11 +4,12 @@ from decimal import Decimal
 
 import pytest
 from fastapi.testclient import TestClient
+from security_helpers import privileged_user
 from sqlalchemy import and_, create_engine, func, select
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
-from harambeeone_api.auth import AuthenticatedUser, get_current_user
+from harambeeone_api.auth import get_current_user
 from harambeeone_api.database import Base, get_session
 from harambeeone_api.main import app
 from harambeeone_api.models import (
@@ -143,8 +144,8 @@ def billing_workspace():
             yield session
 
     app.dependency_overrides[get_session] = session_override
-    app.dependency_overrides[get_current_user] = lambda: AuthenticatedUser(
-        id=user_id, email="owner@example.com"
+    app.dependency_overrides[get_current_user] = lambda: privileged_user(
+        user_id, "owner@example.com"
     )
     try:
         yield engine, user_id, ids, TestClient(app)

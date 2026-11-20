@@ -9,7 +9,11 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
-from harambeeone_api.auth import SchoolContext, require_permission
+from harambeeone_api.auth import (
+    SchoolContext,
+    require_permission,
+    require_privileged_session,
+)
 from harambeeone_api.database import get_session
 from harambeeone_api.models import (
     AcademicClass,
@@ -599,6 +603,7 @@ def publish_billing(
     session: Session = Depends(get_session),
     context: SchoolContext = Depends(require_permission("fees:write")),
 ) -> dict:
+    require_privileged_session(context)
     context.assert_school(payload.school_id)
     resolve_period(
         session,

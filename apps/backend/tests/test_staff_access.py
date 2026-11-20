@@ -3,11 +3,16 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
+from security_helpers import privileged_user
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
-from harambeeone_api.auth import AuthenticatedUser, get_current_user
+from harambeeone_api.auth import (
+    AuthenticatedUser,
+    AuthenticationMethod,
+    get_current_user,
+)
 from harambeeone_api.database import Base, get_session
 from harambeeone_api.main import app
 from harambeeone_api.models import AuditEvent, School, SchoolMembership, StaffInvitation
@@ -22,7 +27,7 @@ def staff_workspace():
     )
     Base.metadata.create_all(engine)
     owner_id = uuid.uuid4()
-    current = {"user": AuthenticatedUser(id=owner_id, email="owner@school.example")}
+    current = {"user": privileged_user(owner_id, "owner@school.example")}
     with Session(engine) as session:
         school = School(name="Access School")
         other = School(name="Other School")
@@ -74,7 +79,7 @@ def test_staff_invitation_accept_role_change_and_revoke(staff_workspace) -> None
     replay = client.post("/api/v1/staff-invitations/accept", json={"token": token})
     assert replay.status_code == 409
 
-    current["user"] = AuthenticatedUser(id=ids["owner"], email="owner@school.example")
+    current["user"] = privileged_user(ids["owner"], "owner@school.example")
     access = client.get("/api/v1/staff-access")
     staff = next(row for row in access.json()["members"] if row["user_id"] == str(staff_user_id))
     changed = client.patch(
@@ -141,3 +146,39 @@ def test_owner_cannot_revoke_self(staff_workspace) -> None:
     response = client.delete(f"/api/v1/staff-memberships/{owner['id']}")
 
     assert response.status_code == 409
+
+
+def test_staff_authority_changes_require_mfa_and_recent_authentication(
+    staff_workspace,
+) -> None:
+    _engine, ids, current, client = staff_workspace
+    current["user"] = AuthenticatedUser(
+        id=ids["owner"], email="owner@school.example"
+    )
+
+    without_mfa = client.post(
+        "/api/v1/staff-invitations",
+        json={"email": "cashier@school.example", "role": "cashier"},
+    )
+
+    assert without_mfa.status_code == 403
+    assert without_mfa.headers["X-HarambeeOne-Code"] == "MFA_REQUIRED"
+
+    current["user"] = AuthenticatedUser(
+        id=ids["owner"],
+        email="owner@school.example",
+        assurance_level="aal2",
+        authentication_methods=(
+            AuthenticationMethod(
+                method="totp",
+                authenticated_at=datetime.now(UTC) - timedelta(minutes=16),
+            ),
+        ),
+    )
+    stale_mfa = client.post(
+        "/api/v1/staff-invitations",
+        json={"email": "cashier@school.example", "role": "cashier"},
+    )
+
+    assert stale_mfa.status_code == 403
+    assert stale_mfa.headers["X-HarambeeOne-Code"] == "RECENT_AUTH_REQUIRED"

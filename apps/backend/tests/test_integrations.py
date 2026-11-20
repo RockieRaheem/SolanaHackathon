@@ -6,12 +6,13 @@ from datetime import date
 
 import pytest
 from fastapi.testclient import TestClient
+from security_helpers import privileged_user
 from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
 from harambeeone_api import integrations
-from harambeeone_api.auth import AuthenticatedUser, get_current_user
+from harambeeone_api.auth import get_current_user
 from harambeeone_api.database import Base, get_session
 from harambeeone_api.main import app
 from harambeeone_api.models import (
@@ -127,8 +128,8 @@ def integration_workspace(monkeypatch):
             yield session
 
     app.dependency_overrides[get_session] = session_override
-    app.dependency_overrides[get_current_user] = lambda: AuthenticatedUser(
-        id=owner_id, email="owner@example.com"
+    app.dependency_overrides[get_current_user] = lambda: privileged_user(
+        owner_id, "owner@example.com"
     )
     monkeypatch.setattr(integrations, "_safe_webhook_url", lambda _url: None)
     try:

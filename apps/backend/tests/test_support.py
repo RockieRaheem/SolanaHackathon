@@ -8,6 +8,7 @@ from decimal import Decimal
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
+from security_helpers import privileged_user
 from sqlalchemy import create_engine, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -149,8 +150,8 @@ def support_workspace(monkeypatch):
             yield session
 
     app.dependency_overrides[get_session] = session_override
-    app.dependency_overrides[get_current_user] = lambda: AuthenticatedUser(
-        id=user_id, email="owner@example.com"
+    app.dependency_overrides[get_current_user] = lambda: privileged_user(
+        user_id, "owner@example.com"
     )
     monkeypatch.setattr(
         support,
@@ -546,8 +547,8 @@ def test_guardian_authors_case_school_requests_changes_and_owner_publishes(
     guardian_publish = client.post(f"/api/v1/support/cases/{case_id}/publish")
     assert guardian_publish.status_code == 403
 
-    app.dependency_overrides[get_current_user] = lambda: AuthenticatedUser(
-        id=owner_user_id, email="owner@example.com"
+    app.dependency_overrides[get_current_user] = lambda: privileged_user(
+        owner_user_id, "owner@example.com"
     )
     changes = client.post(
         f"/api/v1/support/cases/{case_id}/review-decision",
@@ -593,8 +594,8 @@ def test_guardian_authors_case_school_requests_changes_and_owner_publishes(
         )
         session.commit()
 
-    app.dependency_overrides[get_current_user] = lambda: AuthenticatedUser(
-        id=owner_user_id, email="owner@example.com"
+    app.dependency_overrides[get_current_user] = lambda: privileged_user(
+        owner_user_id, "owner@example.com"
     )
     approved = client.post(
         f"/api/v1/support/cases/{case_id}/review-decision",
@@ -1594,8 +1595,8 @@ def test_guardian_started_campaign_keeps_photo_private_until_owner_approval(
     )
     assert submitted.status_code == 200, submitted.text
 
-    app.dependency_overrides[get_current_user] = lambda: AuthenticatedUser(
-        id=_owner_user_id, email="owner@example.com"
+    app.dependency_overrides[get_current_user] = lambda: privileged_user(
+        _owner_user_id, "owner@example.com"
     )
     detail = client.get(f"/api/v1/support/cases/{case_id}")
     assert detail.status_code == 200

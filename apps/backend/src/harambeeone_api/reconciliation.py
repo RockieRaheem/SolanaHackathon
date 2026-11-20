@@ -12,7 +12,11 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased
 
-from harambeeone_api.auth import SchoolContext, require_permission
+from harambeeone_api.auth import (
+    SchoolContext,
+    require_permission,
+    require_privileged_session,
+)
 from harambeeone_api.database import get_session
 from harambeeone_api.finance import _next_payment_receipt, _resolved_allocations
 from harambeeone_api.models import (
@@ -474,6 +478,7 @@ def confirm_transaction(
     session: Session = Depends(get_session),
     context: SchoolContext = Depends(require_permission("reconciliation:write")),
 ):
+    require_privileged_session(context)
     transaction = session.scalar(
         select(StatementTransaction)
         .where(
@@ -577,6 +582,7 @@ def undo_transaction(
     session: Session = Depends(get_session),
     context: SchoolContext = Depends(require_permission("reconciliation:write")),
 ):
+    require_privileged_session(context)
     if context.role not in {"owner", "bursar"}:
         raise HTTPException(status_code=403, detail="Only an owner or bursar can undo a posting")
     transaction = session.scalar(
@@ -859,6 +865,7 @@ def decide_cash_batch(
     session: Session = Depends(get_session),
     context: SchoolContext = Depends(require_permission("reconciliation:write")),
 ):
+    require_privileged_session(context)
     if context.role not in {"owner", "bursar"}:
         raise HTTPException(status_code=403, detail="Only an owner or bursar can sign off")
     batch = session.scalar(

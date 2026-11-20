@@ -11,7 +11,11 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload, selectinload
 
-from harambeeone_api.auth import SchoolContext, require_permission
+from harambeeone_api.auth import (
+    SchoolContext,
+    require_permission,
+    require_privileged_session,
+)
 from harambeeone_api.database import get_session
 from harambeeone_api.financial_reporting import load_student_financial_totals
 from harambeeone_api.models import (
@@ -1285,6 +1289,7 @@ def create_payment_channel(
     session: Session = Depends(get_session),
     context: SchoolContext = Depends(require_permission("payments:write")),
 ):
+    require_privileged_session(context)
     context.assert_school(payload.school_id)
     if context.role == "cashier":
         raise HTTPException(status_code=403, detail="Cashiers cannot configure payment channels")
@@ -1312,6 +1317,7 @@ def update_payment_channel(
     session: Session = Depends(get_session),
     context: SchoolContext = Depends(require_permission("payments:write")),
 ):
+    require_privileged_session(context)
     if context.role == "cashier":
         raise HTTPException(status_code=403, detail="Cashiers cannot configure payment channels")
     channel = session.scalar(
@@ -1687,6 +1693,7 @@ def correct_payment(
     session: Session = Depends(get_session),
     context: SchoolContext = Depends(require_permission("payments:write")),
 ):
+    require_privileged_session(context)
     if context.role not in {"owner", "bursar"}:
         raise HTTPException(status_code=403, detail="Only an owner or bursar can correct receipts")
     original = session.scalar(

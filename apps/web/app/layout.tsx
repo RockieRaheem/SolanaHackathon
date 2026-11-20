@@ -10,6 +10,7 @@ import './outcomes.css';
 import './donor-timeline.css';
 import './assistant.css';
 import './pilot.css';
+import './mfa.css';
 import './payment-desk.css';
 import './receipt-controls.css';
 import './reconciliation-controls.css';

@@ -16,7 +16,11 @@ from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
-from harambeeone_api.auth import SchoolContext, require_permission
+from harambeeone_api.auth import (
+    SchoolContext,
+    require_permission,
+    require_privileged_session,
+)
 from harambeeone_api.config import get_settings
 from harambeeone_api.database import get_session
 from harambeeone_api.models import (
@@ -58,6 +62,7 @@ def _utc(value: datetime) -> datetime:
 
 def _owner(context: SchoolContext) -> None:
     require_pilot_feature(context.school_id, "external_integration")
+    require_privileged_session(context)
     if context.role != "owner":
         raise HTTPException(
             status_code=403, detail="Only the section owner can manage integrations"

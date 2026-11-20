@@ -9,6 +9,8 @@ import { passwordProblem } from '@/lib/auth-policy';
 import { markSessionRecovered } from '@/lib/api/client';
 import { clearPrimarySchool } from '@/lib/school';
 import { clearPeriods } from '@/lib/period';
+import { createClient } from '@/lib/supabase/client';
+import { mfaDestination } from '@/lib/mfa';
 
 type AuthFormProps = {
   mode: 'login' | 'signup';
@@ -67,7 +69,7 @@ export default function AuthForm({ mode, nextPath = '/dashboard', initialError =
         markSessionRecovered();
         clearPrimarySchool();
         clearPeriods();
-        window.location.replace(nextPath);
+        window.location.replace(await mfaDestination(createClient(), nextPath));
       } else {
         setNotice('If this address can be registered, a confirmation link has been sent. Open it on this device to continue.');
       }

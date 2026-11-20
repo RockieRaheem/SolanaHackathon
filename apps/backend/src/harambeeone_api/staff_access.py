@@ -13,6 +13,7 @@ from harambeeone_api.auth import (
     SchoolContext,
     get_current_user,
     require_permission,
+    require_privileged_session,
 )
 from harambeeone_api.database import get_session
 from harambeeone_api.models import AuditEvent, SchoolMembership, StaffInvitation
@@ -92,6 +93,7 @@ def create_staff_invitation(
     context: SchoolContext = Depends(require_permission("school:manage")),
 ):
     _owner(context)
+    require_privileged_session(context)
     email = str(payload.email).strip().casefold()
     existing = session.scalar(
         select(SchoolMembership.id).where(
@@ -209,6 +211,7 @@ def update_staff_role(
     context: SchoolContext = Depends(require_permission("school:manage")),
 ):
     _owner(context)
+    require_privileged_session(context)
     membership = session.scalar(
         select(SchoolMembership).where(
             SchoolMembership.id == membership_id,
@@ -242,6 +245,7 @@ def revoke_staff_access(
     context: SchoolContext = Depends(require_permission("school:manage")),
 ):
     _owner(context)
+    require_privileged_session(context)
     membership = session.scalar(
         select(SchoolMembership).where(
             SchoolMembership.id == membership_id,
@@ -277,6 +281,7 @@ def revoke_staff_invitation(
     context: SchoolContext = Depends(require_permission("school:manage")),
 ):
     _owner(context)
+    require_privileged_session(context)
     invitation = session.scalar(
         select(StaffInvitation).where(
             StaffInvitation.id == invitation_id,

@@ -36,7 +36,16 @@ export async function GET(request:NextRequest) {
     return loginError(request, error.code === 'flow_state_expired' ? 'flow_state_expired' : 'oauth_failed');
   }
 
-  const response = NextResponse.redirect(new URL(safeNextPath(request.nextUrl.searchParams.get('next')), request.nextUrl.origin));
+  const nextPath = safeNextPath(request.nextUrl.searchParams.get('next'));
+  const assurance = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+  if (assurance.error) {
+    console.error('[auth/callback] MFA assurance check failed', assurance.error.message);
+    return loginError(request, 'authentication_failed');
+  }
+  const destination = assurance.data.currentLevel === 'aal1' && assurance.data.nextLevel === 'aal2'
+    ? `/mfa/challenge?next=${encodeURIComponent(nextPath)}`
+    : nextPath;
+  const response = NextResponse.redirect(new URL(destination, request.nextUrl.origin));
   pendingCookies.forEach(cookie => response.cookies.set(cookie.name, cookie.value, cookie.options));
   return response;
 }

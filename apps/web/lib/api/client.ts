@@ -27,6 +27,16 @@ function redirectExpiredSession(response: Response) {
   window.location.replace(`/login?${params.toString()}`);
 }
 
+function redirectStepUp(response: Response) {
+  if (response.status !== 403 || typeof window === 'undefined') return;
+  const code = response.headers.get('X-HarambeeOne-Code');
+  if (code !== 'MFA_REQUIRED' && code !== 'RECENT_AUTH_REQUIRED') return;
+  const currentPath = `${window.location.pathname}${window.location.search}`;
+  const destination = '/mfa/challenge';
+  const params = new URLSearchParams({ next: currentPath });
+  window.location.assign(`${destination}?${params.toString()}`);
+}
+
 function requestDetails(input: RequestInfo | URL, init?: RequestInit) {
   const request = input instanceof Request ? input : null;
   const method = (init?.method ?? request?.method ?? 'GET').toUpperCase();
@@ -62,6 +72,7 @@ export async function clientFetch(input: RequestInfo | URL, init?: RequestInit):
     clearClientResponseCache();
     const response = await globalThis.fetch(input, init);
     redirectExpiredSession(response);
+    redirectStepUp(response);
     return response;
   }
 
@@ -69,6 +80,7 @@ export async function clientFetch(input: RequestInfo | URL, init?: RequestInit):
   if (init?.cache === 'no-store' || request?.cache === 'no-store') {
     const response = await globalThis.fetch(input, init);
     redirectExpiredSession(response);
+    redirectStepUp(response);
     return response;
   }
 
@@ -93,6 +105,7 @@ export async function clientFetch(input: RequestInfo | URL, init?: RequestInit):
   try {
     const restoredResponse = responseFrom(await response);
     redirectExpiredSession(restoredResponse);
+    redirectStepUp(restoredResponse);
     return restoredResponse;
   } catch (error) {
     responseCache.delete(url);

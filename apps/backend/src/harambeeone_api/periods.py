@@ -11,7 +11,11 @@ from sqlalchemy import and_, func, or_, select, union_all
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload, selectinload
 
-from harambeeone_api.auth import SchoolContext, require_permission
+from harambeeone_api.auth import (
+    SchoolContext,
+    require_permission,
+    require_privileged_session,
+)
 from harambeeone_api.database import get_session
 from harambeeone_api.financial_reporting import (
     FinancialTotals,
@@ -954,6 +958,7 @@ def post_balance_carry_forward(
     context: PeriodManageContext,
     session: Annotated[Session, Depends(get_session)],
 ) -> dict:
+    require_privileged_session(context)
     existing = _load_balance_carry(
         session,
         school_id=context.school_id,
@@ -1200,6 +1205,7 @@ def transition_period(
     context: PeriodManageContext,
     session: Annotated[Session, Depends(get_session)],
 ) -> dict:
+    require_privileged_session(context)
     period = resolve_period(session, school_id=context.school_id, period_id=period_id)
     if payload.status == "closed" and period.status == "closed":
         existing_close = session.scalar(

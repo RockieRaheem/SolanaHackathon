@@ -19,6 +19,7 @@ from harambeeone_api.auth import (
     SchoolContext,
     get_current_user,
     require_permission,
+    require_privileged_session,
 )
 from harambeeone_api.config import get_settings
 from harambeeone_api.database import get_session
@@ -2151,6 +2152,7 @@ def create_payment_destination(
     session: Session = Depends(get_session),
     context: SchoolContext = Depends(require_permission("support:approve")),
 ):
+    require_privileged_session(context)
     context.assert_school(payload.school_id)
     school = session.get(School, context.school_id)
     if school is None:
@@ -2200,6 +2202,7 @@ def decide_payment_destination(
     session: Session = Depends(get_session),
     context: SchoolContext = Depends(require_permission("support:approve")),
 ):
+    require_privileged_session(context)
     destination = session.scalar(
         select(SupportPaymentDestination).where(
             SupportPaymentDestination.id == destination_id,
@@ -2860,6 +2863,7 @@ def publish_support_case(
     session: Session = Depends(get_session),
     context: SchoolContext = Depends(require_permission("support:approve")),
 ):
+    require_privileged_session(context)
     require_pilot_feature(context.school_id, "public_campaign")
     support_case = _private_case(session, case_id, context.school_id)
     if support_case.status in {"published", "funded", "closed"}:
@@ -2963,6 +2967,15 @@ def verify_support_pledge(
     session: Session = Depends(get_session),
     context: SchoolContext = Depends(require_permission("support:settle")),
 ):
+    # Public Solana confirmation reaches this point only after the server has
+    # verified the exact signer, recipient, amount, memo, timing and replay
+    # constraints. Human cashier settlement still requires recent MFA.
+    verified_solana_system = (
+        context.user.id.int == 0
+        and (context.user.email or "").startswith("solana:")
+    )
+    if not verified_solana_system:
+        require_privileged_session(context)
     pledge = session.scalar(
         select(SupportPledge)
         .where(SupportPledge.id == pledge_id, SupportPledge.school_id == context.school_id)
@@ -3217,6 +3230,7 @@ def reverse_support_pledge(
     session: Session = Depends(get_session),
     context: SchoolContext = Depends(require_permission("support:approve")),
 ):
+    require_privileged_session(context)
     pledge = session.scalar(
         select(SupportPledge)
         .where(SupportPledge.id == pledge_id, SupportPledge.school_id == context.school_id)

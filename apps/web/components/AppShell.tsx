@@ -50,7 +50,7 @@ const navGroups = [
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const authRoute = pathname === '/login' || pathname === '/signup' || pathname === '/forgot-password' || pathname === '/reset-password' || pathname === '/onboarding' || pathname.startsWith('/auth/');
+  const authRoute = pathname === '/login' || pathname === '/signup' || pathname === '/forgot-password' || pathname === '/reset-password' || pathname === '/onboarding' || pathname.startsWith('/auth/') || pathname.startsWith('/mfa/');
   const publicRoute = pathname === '/support' || pathname.startsWith('/support/');
   const portalRoute = pathname === '/workspace' || pathname === '/welcome' || pathname === '/guardian' || pathname.startsWith('/guardian/') || pathname === '/donor' || pathname.startsWith('/donor/') || pathname.startsWith('/staff/accept');
   const periodsRoute = pathname === '/periods';
@@ -138,7 +138,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           })}
         </section>)}
       </nav>
-      <div className="sidebar-foot"><div className="sidebar-tools"><Link href="/institution"><Settings size={17} /> Institution settings</Link></div><div className="gateway"><span><i />Services</span><strong>Online</strong></div></div>
+      <div className="sidebar-foot"><div className="sidebar-tools"><Link href="/institution"><Settings size={17} /> Institution settings</Link><Link href="/security"><ShieldCheck size={17}/> Account security</Link></div><div className="gateway"><span><i />Services</span><strong>Online</strong></div></div>
     </aside>
     <div className="workspace">
       <header className="top-nav">

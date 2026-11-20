@@ -1,5 +1,6 @@
 import uuid
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from functools import lru_cache
 from typing import Annotated, Literal, cast
 
@@ -107,12 +108,88 @@ ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
     ),
 }
 ROLE_ALIASES = {"owner_bursar": "owner"}
+INTERACTIVE_AUTH_METHODS = frozenset(
+    {"oauth", "password", "otp", "totp", "sso/saml", "magiclink"}
+)
+PRIVILEGED_REAUTH_MAX_AGE = timedelta(minutes=15)
+
+
+@dataclass(frozen=True)
+class AuthenticationMethod:
+    method: str
+    authenticated_at: datetime
 
 
 @dataclass(frozen=True)
 class AuthenticatedUser:
     id: uuid.UUID
     email: str | None
+    assurance_level: Literal["aal1", "aal2"] = "aal1"
+    authentication_methods: tuple[AuthenticationMethod, ...] = ()
+
+    @property
+    def last_interactive_auth_at(self) -> datetime | None:
+        timestamps = [
+            item.authenticated_at
+            for item in self.authentication_methods
+            if item.method in INTERACTIVE_AUTH_METHODS
+        ]
+        return max(timestamps, default=None)
+
+
+def _authentication_methods(claim: object) -> tuple[AuthenticationMethod, ...]:
+    if not isinstance(claim, list):
+        return ()
+    methods: list[AuthenticationMethod] = []
+    for item in claim:
+        if not isinstance(item, dict):
+            continue
+        method = item.get("method")
+        timestamp = item.get("timestamp")
+        if (
+            not isinstance(method, str)
+            or not method.strip()
+            or isinstance(timestamp, bool)
+            or not isinstance(timestamp, int | float)
+        ):
+            continue
+        try:
+            authenticated_at = datetime.fromtimestamp(timestamp, tz=UTC)
+        except (OverflowError, OSError, ValueError):
+            continue
+        methods.append(
+            AuthenticationMethod(
+                method=method.strip().casefold(),
+                authenticated_at=authenticated_at,
+            )
+        )
+    return tuple(methods)
+
+
+def require_privileged_session(
+    context: "SchoolContext",
+    *,
+    now: datetime | None = None,
+    max_age: timedelta = PRIVILEGED_REAUTH_MAX_AGE,
+) -> None:
+    if context.user.assurance_level != "aal2":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Multi-factor authentication is required for this action",
+            headers={"X-HarambeeOne-Code": "MFA_REQUIRED"},
+        )
+    authenticated_at = context.user.last_interactive_auth_at
+    current_time = now or datetime.now(UTC)
+    if (
+        authenticated_at is None
+        or authenticated_at > current_time + timedelta(minutes=1)
+        or current_time - authenticated_at > max_age
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Sign in again before performing this privileged action",
+            headers={"X-HarambeeOne-Code": "RECENT_AUTH_REQUIRED"},
+        )
 
 
 @lru_cache(maxsize=1)
@@ -151,7 +228,13 @@ def get_current_user(authorization: str | None = Header(default=None)) -> Authen
             issuer=issuer,
             options={"require": ["exp", "iat", "sub", "iss", "aud"]},
         )
-        return AuthenticatedUser(id=uuid.UUID(claims["sub"]), email=claims.get("email"))
+        assurance_level = "aal2" if claims.get("aal") == "aal2" else "aal1"
+        return AuthenticatedUser(
+            id=uuid.UUID(claims["sub"]),
+            email=claims.get("email"),
+            assurance_level=assurance_level,
+            authentication_methods=_authentication_methods(claims.get("amr")),
+        )
     except ExpiredSignatureError as error:
         raise _unauthorized("Your session has expired. Please sign in again.") from error
     except ImmatureSignatureError as error:

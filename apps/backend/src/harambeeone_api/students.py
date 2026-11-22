@@ -1,4 +1,6 @@
+import json
 import uuid
+from datetime import date
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
@@ -18,6 +20,7 @@ from harambeeone_api.auth import (
     SchoolContext,
     get_current_user,
     require_permission,
+    require_privileged_session,
 )
 from harambeeone_api.billing import (
     assign_published_general_fee,
@@ -31,6 +34,7 @@ from harambeeone_api.models import (
     FeeStructure,
     GuardianLink,
     LearnerIdentity,
+    LearnerProfileCorrection,
     LedgerEntry,
     Payment,
     PaymentAllocation,
@@ -63,6 +67,30 @@ from harambeeone_api.schemas import (
 )
 
 router = APIRouter(prefix="/api/v1", tags=["student registry"])
+
+
+def _profile_value(value: object) -> object:
+    return value.isoformat() if isinstance(value, date) else value
+
+
+def _profile_snapshot(student: Student, guardian: GuardianLink) -> dict[str, object]:
+    return {
+        "first_name": student.person.first_name,
+        "middle_name": student.person.middle_name,
+        "last_name": student.person.last_name,
+        "date_of_birth": _profile_value(student.person.date_of_birth),
+        "gender": student.gender,
+        "learner_identification_number": student.learner_identification_number,
+        "boarding_status": student.boarding_status,
+        "nationality": student.nationality,
+        "previous_school": student.previous_school,
+        "special_needs": student.special_needs,
+        "guardian_first_name": guardian.person.first_name,
+        "guardian_last_name": guardian.person.last_name,
+        "guardian_relationship": guardian.relationship,
+        "guardian_phone": guardian.person.phone,
+        "guardian_email": guardian.person.email,
+    }
 
 
 def _school_programmes(school: School) -> tuple[str, ...]:
@@ -780,6 +808,12 @@ def update_student_profile(
     session: Session = Depends(get_session),
     context: SchoolContext = Depends(require_permission("students:write")),
 ) -> dict:
+    if context.role not in {"owner", "bursar"}:
+        raise HTTPException(
+            status_code=403,
+            detail="Only an institution owner or bursar can correct identity data",
+        )
+    require_privileged_session(context)
     student = session.scalar(
         select(Student)
         .where(Student.id == student_id, Student.school_id == context.school_id)
@@ -798,6 +832,7 @@ def update_student_profile(
         raise HTTPException(status_code=404, detail="Learner not found")
     if link is None:
         raise HTTPException(status_code=422, detail="Primary guardian does not belong to learner")
+    before = _profile_snapshot(student, link)
     student.person.first_name = payload.first_name.strip()
     student.person.middle_name = payload.middle_name.strip() if payload.middle_name else None
     student.person.last_name = payload.last_name.strip()
@@ -813,6 +848,21 @@ def update_student_profile(
     link.person.phone = payload.guardian_phone.strip()
     link.person.email = str(payload.guardian_email) if payload.guardian_email else None
     link.relationship = payload.guardian_relationship
+    after = _profile_snapshot(student, link)
+    changed_fields = sorted(key for key, value in after.items() if value != before[key])
+    if not changed_fields:
+        raise HTTPException(status_code=409, detail="No profile details have changed")
+    correction = LearnerProfileCorrection(
+        school_id=context.school_id,
+        student_id=student.id,
+        changed_fields_json=json.dumps(changed_fields, separators=(",", ":")),
+        before_json=json.dumps(before, separators=(",", ":"), sort_keys=True),
+        after_json=json.dumps(after, separators=(",", ":"), sort_keys=True),
+        reason=payload.correction_reason.strip(),
+        actor=context.actor,
+    )
+    session.add(correction)
+    session.flush()
     session.add(
         AuditEvent(
             school_id=context.school_id,
@@ -820,7 +870,10 @@ def update_student_profile(
             entity_id=student.id,
             action="updated",
             actor=context.actor,
-            summary=f"Updated learner {student.admission_no} and primary guardian details",
+            summary=(
+                f"Corrected {len(changed_fields)} profile field(s) for learner "
+                f"{student.admission_no}; evidence {correction.id}"
+            ),
         )
     )
     try:
@@ -830,7 +883,12 @@ def update_student_profile(
         raise HTTPException(
             status_code=409, detail="Learner identification number already exists"
         ) from error
-    return {"id": student.id, "updated": True}
+    return {
+        "id": student.id,
+        "updated": True,
+        "correction_id": correction.id,
+        "changed_fields": changed_fields,
+    }
 
 
 @router.post("/students/{student_id}/transfer")

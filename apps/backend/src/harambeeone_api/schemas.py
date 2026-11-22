@@ -91,6 +91,7 @@ class StudentStatusUpdate(BaseModel):
 
 
 class StudentProfileUpdate(BaseModel):
+    correction_reason: str = Field(min_length=10, max_length=500)
     first_name: str = Field(min_length=1, max_length=80)
     middle_name: str | None = Field(default=None, max_length=80)
     last_name: str = Field(min_length=1, max_length=80)

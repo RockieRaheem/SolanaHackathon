@@ -323,6 +323,29 @@ class GuardianLink(Base):
     person: Mapped[Person] = orm_relationship()
 
 
+class LearnerProfileCorrection(Base):
+    """Immutable evidence for an intentional learner or guardian identity correction."""
+
+    __tablename__ = "learner_profile_corrections"
+    __table_args__ = (
+        Index("ix_learner_profile_corrections_school_student", "school_id", "student_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    school_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("schools.id", ondelete="RESTRICT"), index=True
+    )
+    student_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("students.id", ondelete="RESTRICT"), index=True
+    )
+    changed_fields_json: Mapped[str] = mapped_column(Text)
+    before_json: Mapped[str] = mapped_column(Text)
+    after_json: Mapped[str] = mapped_column(Text)
+    reason: Mapped[str] = mapped_column(String(500))
+    actor: Mapped[str] = mapped_column(String(254))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class LearnerTransferCase(Base):
     __tablename__ = "learner_transfer_cases"
     __table_args__ = (

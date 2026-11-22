@@ -8,7 +8,13 @@ from harambeeone_api.academic_structure import (
     section_identity,
     template_classes,
 )
-from harambeeone_api.schemas import ClassWrite, SchoolCreate, SchoolOnboardingCreate, StudentCreate
+from harambeeone_api.schemas import (
+    ClassWrite,
+    SchoolCreate,
+    SchoolOnboardingCreate,
+    StudentCreate,
+    StudentProfileUpdate,
+)
 
 
 def registration_payload() -> dict:
@@ -154,3 +160,33 @@ def test_school_section_profiles_define_exact_programmes() -> None:
     assert allowed_programmes("o_level", ["lower_secondary", "upper_secondary"]) == (
         "lower_secondary",
     )
+
+
+def profile_correction_payload() -> dict:
+    return {
+        "correction_reason": "The birth certificate was checked against the register.",
+        "first_name": "Amina",
+        "last_name": "Tendo",
+        "gender": "female",
+        "boarding_status": "day",
+        "nationality": "Ugandan",
+        "guardian_id": uuid.uuid4(),
+        "guardian_first_name": "Halima",
+        "guardian_last_name": "Nansubuga",
+        "guardian_relationship": "mother",
+        "guardian_phone": "+256700000000",
+    }
+
+
+def test_profile_correction_requires_meaningful_evidence_reason() -> None:
+    payload = profile_correction_payload()
+    payload["correction_reason"] = "typo"
+
+    with pytest.raises(ValidationError, match="at least 10 characters"):
+        StudentProfileUpdate.model_validate(payload)
+
+
+def test_profile_correction_accepts_a_verified_reason() -> None:
+    correction = StudentProfileUpdate.model_validate(profile_correction_payload())
+
+    assert correction.correction_reason.startswith("The birth certificate")

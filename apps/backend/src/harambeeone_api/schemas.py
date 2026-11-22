@@ -127,6 +127,12 @@ class LearnerLegalHoldRelease(BaseModel):
     reason: str = Field(min_length=10, max_length=500)
 
 
+class RetentionPolicyActivate(BaseModel):
+    inactive_learner_months: int = Field(ge=1, le=240)
+    policy_reference: str = Field(min_length=3, max_length=160)
+    lawful_basis: str = Field(min_length=20, max_length=500)
+
+
 class StudentTransfer(BaseModel):
     class_id: uuid.UUID
     stream_id: uuid.UUID | None = None

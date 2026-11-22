@@ -900,7 +900,10 @@ def update_student_status(
     )
     if student is None:
         raise HTTPException(status_code=404, detail="Learner not found")
+    if student.status == payload.status:
+        raise HTTPException(status_code=409, detail="Learner already has this status")
     student.status = payload.status
+    student.status_changed_at = datetime.now(UTC)
     session.add(
         AuditEvent(
             school_id=context.school_id,

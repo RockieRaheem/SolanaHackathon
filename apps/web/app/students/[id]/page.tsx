@@ -5,6 +5,7 @@ import { authorizedBackendFetch } from '@/lib/api/server';
 import GuardianAccessManager from './GuardianAccessManager';
 import LearnerAccount from './LearnerAccount';
 import LearnerLegalHolds from './LearnerLegalHolds';
+import LearnerRetentionReview from './LearnerRetentionReview';
 import ProfileActions from './ProfileActions';
 import ProfileEditor from './ProfileEditor';
 
@@ -45,6 +46,7 @@ export default async function StudentProfilePage({ params }: { params: Promise<{
     />
     <LearnerAccount studentId={id} />
     <LearnerLegalHolds studentId={id} />
+    <LearnerRetentionReview studentId={id} />
     <section className="panel guardian-register">
       <SectionHeader title="Guardians" subtitle="Authorized family contacts; access can be withdrawn immediately with permanent evidence." />
       <div className="attention-list">

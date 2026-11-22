@@ -22,6 +22,7 @@ from harambeeone_api.models import (
     Person,
     School,
     SchoolMembership,
+    SchoolRetentionPolicy,
     Student,
     SupportNotification,
     SupportNotificationOutbox,
@@ -280,6 +281,69 @@ def test_owner_places_and_releases_one_active_legal_hold(portal_workspace) -> No
         json={**payload, "reference": "CASE-2026-15"},
     )
     assert replacement.status_code == 201
+
+
+def test_retention_policy_versions_and_review_fail_closed(portal_workspace) -> None:
+    engine, current_user, values = portal_workspace
+    client = TestClient(app)
+    payload = {
+        "inactive_learner_months": 12,
+        "policy_reference": "BOARD-MINUTE-2026-11",
+        "lawful_basis": "The school board approved this documented inactive-record review period.",
+    }
+    without_mfa = client.put("/api/v1/data-governance/retention-policy", json=payload)
+    assert without_mfa.status_code == 403
+    assert without_mfa.headers["X-HarambeeOne-Code"] == "MFA_REQUIRED"
+
+    current_user["value"] = privileged_user(values["staff_id"], "bursar@school.test")
+    first = client.put("/api/v1/data-governance/retention-policy", json=payload)
+    assert first.status_code == 200, first.text
+    assert first.json()["version"] == 1
+    second = client.put(
+        "/api/v1/data-governance/retention-policy",
+        json={**payload, "inactive_learner_months": 18},
+    )
+    assert second.status_code == 200, second.text
+    assert second.json()["version"] == 2
+
+    active_review = client.get(
+        f"/api/v1/data-governance/learners/{values['learner_id']}/retention-review"
+    )
+    assert active_review.status_code == 200
+    assert active_review.json()["eligible_for_anonymisation_review"] is False
+    assert "The learner is active" in active_review.json()["blockers"]
+
+    with Session(engine) as session:
+        student = session.get(Student, values["learner_id"])
+        assert student is not None
+        student.status = "archived"
+        student.status_changed_at = datetime.now(UTC) - timedelta(days=600)
+        session.commit()
+        policies = session.scalars(
+            select(SchoolRetentionPolicy).order_by(SchoolRetentionPolicy.version)
+        ).all()
+        assert [policy.is_active for policy in policies] == [False, True]
+
+    eligible = client.get(
+        f"/api/v1/data-governance/learners/{values['learner_id']}/retention-review"
+    )
+    assert eligible.status_code == 200, eligible.text
+    assert eligible.json()["eligible_for_anonymisation_review"] is True
+    assert eligible.json()["automatic_action"] is False
+
+    hold = client.post(
+        f"/api/v1/data-governance/learners/{values['learner_id']}/legal-holds",
+        json={
+            "category": "regulatory",
+            "reference": "REG-2026-4",
+            "reason": "A regulator requested preservation while its review remains open.",
+        },
+    )
+    assert hold.status_code == 201
+    blocked = client.get(
+        f"/api/v1/data-governance/learners/{values['learner_id']}/retention-review"
+    )
+    assert "An active legal hold blocks lifecycle action" in blocked.json()["blockers"]
 
 
 def test_invitation_rejects_cross_school_guardian(portal_workspace) -> None:

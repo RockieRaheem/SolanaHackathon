@@ -69,6 +69,38 @@ class School(Base):
     )
 
 
+class SchoolRetentionPolicy(Base):
+    __tablename__ = "school_retention_policies"
+    __table_args__ = (
+        UniqueConstraint("school_id", "version", name="uq_retention_policy_school_version"),
+        CheckConstraint(
+            "inactive_learner_months between 1 and 240",
+            name="ck_retention_policy_inactive_months",
+        ),
+        Index(
+            "uq_retention_policy_active_school",
+            "school_id",
+            unique=True,
+            postgresql_where=text("is_active"),
+            sqlite_where=text("is_active = 1"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    school_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("schools.id", ondelete="RESTRICT"), index=True
+    )
+    version: Mapped[int]
+    inactive_learner_months: Mapped[int]
+    policy_reference: Mapped[str] = mapped_column(String(160))
+    lawful_basis: Mapped[str] = mapped_column(String(500))
+    approved_by: Mapped[str] = mapped_column(String(254))
+    approved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    is_active: Mapped[bool] = mapped_column(default=True)
+    superseded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class AcademicYear(Base):
     __tablename__ = "academic_years"
     __table_args__ = (
@@ -276,6 +308,9 @@ class Student(Base):
     learner_identification_number: Mapped[str | None] = mapped_column(String(40))
     gender: Mapped[str] = mapped_column(String(16))
     status: Mapped[str] = mapped_column(String(20), default="active")
+    status_changed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
     boarding_status: Mapped[str] = mapped_column(String(20), default="day")
     nationality: Mapped[str] = mapped_column(String(60), default="Ugandan")
     previous_school: Mapped[str | None] = mapped_column(String(160))

@@ -44,6 +44,7 @@ const navGroups = [
     { label: 'Staff access', href: '/institution/access', icon: Users },
     { label: 'Connected systems', href: '/integrations', icon: PlugZap },
     { label: 'Audit trail', href: '/audit', icon: ShieldCheck },
+    { label: 'Data governance', href: '/governance', icon: ShieldCheck },
   ]},
 ] as const;
 

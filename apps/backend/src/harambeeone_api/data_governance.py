@@ -1,24 +1,189 @@
 import uuid
+from calendar import monthrange
 from datetime import UTC, datetime
+from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from harambeeone_api.auth import SchoolContext, require_permission, require_privileged_session
 from harambeeone_api.database import get_session
-from harambeeone_api.models import AuditEvent, LearnerLegalHold, Student
-from harambeeone_api.schemas import LearnerLegalHoldCreate, LearnerLegalHoldRelease
+from harambeeone_api.models import (
+    AuditEvent,
+    GuardianAccountLink,
+    GuardianLink,
+    LearnerLegalHold,
+    LedgerEntry,
+    SchoolRetentionPolicy,
+    Student,
+)
+from harambeeone_api.schemas import (
+    LearnerLegalHoldCreate,
+    LearnerLegalHoldRelease,
+    RetentionPolicyActivate,
+)
 
 router = APIRouter(prefix="/api/v1/data-governance", tags=["data governance"])
+
+
+def _utc(value: datetime) -> datetime:
+    return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+
+
+def _add_months(value: datetime, months: int) -> datetime:
+    month_index = value.month - 1 + months
+    year = value.year + month_index // 12
+    month = month_index % 12 + 1
+    day = min(value.day, monthrange(year, month)[1])
+    return value.replace(year=year, month=month, day=day)
+
+
+def _policy_summary(policy: SchoolRetentionPolicy | None) -> dict:
+    if policy is None:
+        return {"configured": False}
+    return {
+        "configured": True,
+        "id": policy.id,
+        "version": policy.version,
+        "inactive_learner_months": policy.inactive_learner_months,
+        "policy_reference": policy.policy_reference,
+        "lawful_basis": policy.lawful_basis,
+        "approved_by": policy.approved_by,
+        "approved_at": policy.approved_at,
+    }
+
+
+def _active_policy(session: Session, school_id: uuid.UUID) -> SchoolRetentionPolicy | None:
+    return session.scalar(
+        select(SchoolRetentionPolicy).where(
+            SchoolRetentionPolicy.school_id == school_id,
+            SchoolRetentionPolicy.is_active.is_(True),
+        )
+    )
+
+
+@router.get("/retention-policy")
+def get_retention_policy(
+    session: Session = Depends(get_session),
+    context: SchoolContext = Depends(require_permission("students:read")),
+) -> dict:
+    return _policy_summary(_active_policy(session, context.school_id))
+
+
+@router.put("/retention-policy")
+def activate_retention_policy(
+    payload: RetentionPolicyActivate,
+    session: Session = Depends(get_session),
+    context: SchoolContext = Depends(require_permission("students:write")),
+) -> dict:
+    _owner(context)
+    current = _active_policy(session, context.school_id)
+    version = (current.version + 1) if current else 1
+    now = datetime.now(UTC)
+    if current is not None:
+        current.is_active = False
+        current.superseded_at = now
+        session.flush()
+    policy = SchoolRetentionPolicy(
+        school_id=context.school_id,
+        version=version,
+        inactive_learner_months=payload.inactive_learner_months,
+        policy_reference=payload.policy_reference.strip(),
+        lawful_basis=payload.lawful_basis.strip(),
+        approved_by=context.actor,
+        approved_at=now,
+    )
+    session.add(policy)
+    session.flush()
+    session.add(
+        AuditEvent(
+            school_id=context.school_id,
+            entity_type="retention_policy",
+            entity_id=policy.id,
+            action="activated",
+            actor=context.actor,
+            summary=(
+                f"Activated retention policy version {version}; inactive learner review "
+                f"after {policy.inactive_learner_months} months"
+            ),
+        )
+    )
+    session.commit()
+    return _policy_summary(policy)
+
+
+@router.get("/learners/{student_id}/retention-review")
+def review_learner_retention(
+    student_id: uuid.UUID,
+    session: Session = Depends(get_session),
+    context: SchoolContext = Depends(require_permission("students:read")),
+) -> dict:
+    student = _student(session, context, student_id)
+    policy = _active_policy(session, context.school_id)
+    active_hold = session.scalar(
+        select(LearnerLegalHold.id).where(
+            LearnerLegalHold.school_id == context.school_id,
+            LearnerLegalHold.student_id == student_id,
+            LearnerLegalHold.released_at.is_(None),
+        )
+    )
+    balance = Decimal(
+        session.scalar(
+            select(func.coalesce(func.sum(LedgerEntry.amount), 0)).where(
+                LedgerEntry.student_id == student_id
+            )
+        )
+        or 0
+    )
+    portal_access = session.scalar(
+        select(GuardianAccountLink.id)
+        .join(GuardianLink, GuardianLink.id == GuardianAccountLink.guardian_link_id)
+        .where(
+            GuardianAccountLink.school_id == context.school_id,
+            GuardianLink.student_id == student_id,
+        )
+        .limit(1)
+    )
+    blockers: list[str] = []
+    review_after = None
+    if policy is None:
+        blockers.append("No approved retention policy is active")
+    else:
+        review_after = _add_months(
+            _utc(student.status_changed_at), policy.inactive_learner_months
+        )
+        if review_after > datetime.now(UTC):
+            blockers.append("The approved inactive-retention period has not elapsed")
+    if student.status == "active":
+        blockers.append("The learner is active")
+    if active_hold is not None:
+        blockers.append("An active legal hold blocks lifecycle action")
+    if balance != Decimal("0"):
+        blockers.append("The learner account has a non-zero balance")
+    if portal_access is not None:
+        blockers.append("Verified guardian portal access is still active")
+    return {
+        "student_id": student.id,
+        "status": student.status,
+        "status_changed_at": student.status_changed_at,
+        "policy": _policy_summary(policy),
+        "review_after": review_after,
+        "account_balance": balance,
+        "active_legal_hold": active_hold is not None,
+        "guardian_portal_access": portal_access is not None,
+        "eligible_for_anonymisation_review": not blockers,
+        "blockers": blockers,
+        "automatic_action": False,
+    }
 
 
 def _owner(context: SchoolContext) -> None:
     if context.role != "owner":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only an institution owner can manage legal holds",
+            detail="Only an institution owner can manage data-governance controls",
         )
     require_privileged_session(context)
 

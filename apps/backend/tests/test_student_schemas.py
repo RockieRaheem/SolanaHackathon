@@ -10,6 +10,7 @@ from harambeeone_api.academic_structure import (
 )
 from harambeeone_api.schemas import (
     ClassWrite,
+    GuardianAccessRevocationCreate,
     SchoolCreate,
     SchoolOnboardingCreate,
     StudentCreate,
@@ -190,3 +191,17 @@ def test_profile_correction_accepts_a_verified_reason() -> None:
     correction = StudentProfileUpdate.model_validate(profile_correction_payload())
 
     assert correction.correction_reason.startswith("The birth certificate")
+
+
+def test_guardian_access_revocation_requires_scope_and_reason() -> None:
+    revocation = GuardianAccessRevocationCreate(
+        scope="both",
+        reason="The guardian asked the school to withdraw all access.",
+    )
+
+    assert revocation.scope == "both"
+
+
+def test_guardian_access_revocation_rejects_an_unexplained_request() -> None:
+    with pytest.raises(ValidationError):
+        GuardianAccessRevocationCreate(scope="portal", reason="remove")

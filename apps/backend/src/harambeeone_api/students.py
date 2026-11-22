@@ -1,6 +1,6 @@
 import json
 import uuid
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
@@ -32,6 +32,9 @@ from harambeeone_api.models import (
     AuditEvent,
     Enrollment,
     FeeStructure,
+    GuardianAccessRevocation,
+    GuardianAccountLink,
+    GuardianInvitation,
     GuardianLink,
     LearnerIdentity,
     LearnerProfileCorrection,
@@ -54,6 +57,7 @@ from harambeeone_api.schemas import (
     ClassSummary,
     ClassTemplateApply,
     ClassWrite,
+    GuardianAccessRevocationCreate,
     SchoolOnboardingCreate,
     SchoolSummary,
     StreamSummary,
@@ -725,6 +729,15 @@ def get_student_profile(
     )
     paid = -totals.get("payment", Decimal("0"))
     balance = sum(totals.values(), Decimal("0"))
+    guardian_link_ids = [link.id for link in student.guardians]
+    portal_guardian_ids = set(
+        session.scalars(
+            select(GuardianAccountLink.guardian_link_id).where(
+                GuardianAccountLink.school_id == context.school_id,
+                GuardianAccountLink.guardian_link_id.in_(guardian_link_ids),
+            )
+        ).all()
+    ) if guardian_link_ids else set()
     return {
         "id": student.id,
         "school_id": student.school_id,
@@ -749,6 +762,7 @@ def get_student_profile(
         "guardians": [
             {
                 "id": link.person.id,
+                "link_id": link.id,
                 "first_name": link.person.first_name,
                 "last_name": link.person.last_name,
                 "name": f"{link.person.first_name} {link.person.last_name}",
@@ -756,6 +770,8 @@ def get_student_profile(
                 "phone": link.person.phone,
                 "email": link.person.email,
                 "is_primary": link.is_primary,
+                "can_receive_statements": link.can_receive_statements,
+                "portal_access_active": link.id in portal_guardian_ids,
             }
             for link in student.guardians
         ],
@@ -771,6 +787,104 @@ def get_student_profile(
             }
             for payment in payments
         ],
+    }
+
+
+@router.post("/students/{student_id}/guardians/{guardian_link_id}/access-revocations")
+def revoke_guardian_access(
+    student_id: uuid.UUID,
+    guardian_link_id: uuid.UUID,
+    payload: GuardianAccessRevocationCreate,
+    session: Session = Depends(get_session),
+    context: SchoolContext = Depends(require_permission("students:write")),
+) -> dict:
+    if context.role != "owner":
+        raise HTTPException(
+            status_code=403,
+            detail="Only an institution owner can revoke guardian access",
+        )
+    require_privileged_session(context)
+    guardian = session.scalar(
+        select(GuardianLink)
+        .join(Student, Student.id == GuardianLink.student_id)
+        .where(
+            GuardianLink.id == guardian_link_id,
+            GuardianLink.student_id == student_id,
+            Student.school_id == context.school_id,
+        )
+        .options(selectinload(GuardianLink.person))
+    )
+    if guardian is None:
+        raise HTTPException(status_code=404, detail="Guardian access record not found")
+
+    account_link = session.scalar(
+        select(GuardianAccountLink).where(
+            GuardianAccountLink.school_id == context.school_id,
+            GuardianAccountLink.guardian_link_id == guardian.id,
+        )
+    )
+    revoke_portal = payload.scope in {"portal", "both"}
+    revoke_statements = payload.scope in {"statements", "both"}
+    if revoke_portal and account_link is None:
+        pending_invitation = session.scalar(
+            select(GuardianInvitation).where(
+                GuardianInvitation.school_id == context.school_id,
+                GuardianInvitation.guardian_link_id == guardian.id,
+                GuardianInvitation.status == "pending",
+            ).limit(1)
+        )
+        if pending_invitation is None and not revoke_statements:
+            raise HTTPException(status_code=409, detail="Guardian portal access is not active")
+    if revoke_statements and not guardian.can_receive_statements and not revoke_portal:
+        raise HTTPException(status_code=409, detail="Statement access is already withdrawn")
+
+    auth_user_id = account_link.auth_user_id if account_link else None
+    if account_link is not None and revoke_portal:
+        session.delete(account_link)
+    if revoke_portal:
+        pending_invitations = session.scalars(
+            select(GuardianInvitation).where(
+                GuardianInvitation.school_id == context.school_id,
+                GuardianInvitation.guardian_link_id == guardian.id,
+                GuardianInvitation.status == "pending",
+            )
+        ).all()
+        for invitation in pending_invitations:
+            invitation.status = "revoked"
+            invitation.revoked_at = datetime.now(UTC)
+    if revoke_statements:
+        guardian.can_receive_statements = False
+
+    revocation = GuardianAccessRevocation(
+        school_id=context.school_id,
+        student_id=student_id,
+        guardian_link_id=guardian.id,
+        auth_user_id=auth_user_id,
+        scope=payload.scope,
+        reason=payload.reason.strip(),
+        actor=context.actor,
+    )
+    session.add(revocation)
+    session.flush()
+    session.add(
+        AuditEvent(
+            school_id=context.school_id,
+            entity_type="guardian_access",
+            entity_id=guardian.id,
+            action="revoked",
+            actor=context.actor,
+            summary=(
+                f"Revoked {payload.scope} access for guardian of learner; "
+                f"evidence {revocation.id}"
+            ),
+        )
+    )
+    session.commit()
+    return {
+        "revocation_id": revocation.id,
+        "scope": revocation.scope,
+        "portal_access_active": False if revoke_portal else account_link is not None,
+        "can_receive_statements": guardian.can_receive_statements,
     }
 
 

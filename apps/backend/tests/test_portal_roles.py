@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
+from security_helpers import privileged_user
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
@@ -13,6 +14,7 @@ from harambeeone_api.database import Base, get_session
 from harambeeone_api.main import app
 from harambeeone_api.models import (
     DonorProfile,
+    GuardianAccessRevocation,
     GuardianAccountLink,
     GuardianInvitation,
     GuardianLink,
@@ -179,6 +181,59 @@ def test_guardian_invitation_is_hashed_scoped_and_single_use(portal_workspace) -
         link = session.scalar(select(GuardianAccountLink))
         assert link is not None
         assert link.auth_user_id == values["guardian_user_id"]
+
+
+def test_owner_revocation_immediately_removes_guardian_access(portal_workspace) -> None:
+    engine, current_user, values = portal_workspace
+    client = TestClient(app)
+    invitation = _invite(client, values)
+    current_user["value"] = AuthenticatedUser(
+        id=values["guardian_user_id"], email="guardian@example.com"
+    )
+    accepted = client.post(
+        "/api/v1/guardian/invitations/accept",
+        json={"token": invitation["claim_token"]},
+    )
+    assert accepted.status_code == 200
+
+    current_user["value"] = AuthenticatedUser(
+        id=values["staff_id"], email="bursar@school.test"
+    )
+    without_mfa = client.post(
+        f"/api/v1/students/{values['learner_id']}/guardians/"
+        f"{values['guardian_id']}/access-revocations",
+        json={
+            "scope": "both",
+            "reason": "The guardian requested immediate withdrawal of all digital access.",
+        },
+    )
+    assert without_mfa.status_code == 403
+    assert without_mfa.headers["X-HarambeeOne-Code"] == "MFA_REQUIRED"
+
+    current_user["value"] = privileged_user(values["staff_id"], "bursar@school.test")
+    revoked = client.post(
+        f"/api/v1/students/{values['learner_id']}/guardians/"
+        f"{values['guardian_id']}/access-revocations",
+        json={
+            "scope": "both",
+            "reason": "The guardian requested immediate withdrawal of all digital access.",
+        },
+    )
+
+    assert revoked.status_code == 200, revoked.text
+    assert revoked.json()["portal_access_active"] is False
+    assert revoked.json()["can_receive_statements"] is False
+    with Session(engine) as session:
+        assert session.scalar(select(GuardianAccountLink)) is None
+        evidence = session.scalar(select(GuardianAccessRevocation))
+        guardian = session.get(GuardianLink, values["guardian_id"])
+        assert evidence is not None and evidence.scope == "both"
+        assert guardian is not None and guardian.can_receive_statements is False
+
+    current_user["value"] = AuthenticatedUser(
+        id=values["guardian_user_id"], email="guardian@example.com"
+    )
+    assert client.get("/api/v1/guardian/learners").json() == []
 
 
 def test_invitation_rejects_cross_school_guardian(portal_workspace) -> None:

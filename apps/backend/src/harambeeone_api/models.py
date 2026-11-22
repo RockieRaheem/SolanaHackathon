@@ -637,6 +637,35 @@ class GuardianAccountLink(Base):
     )
 
 
+class GuardianAccessRevocation(Base):
+    """Immutable evidence that school-authorized guardian access was withdrawn."""
+
+    __tablename__ = "guardian_access_revocations"
+    __table_args__ = (
+        CheckConstraint(
+            "scope in ('portal','statements','both')",
+            name="ck_guardian_access_revocations_scope",
+        ),
+        Index("ix_guardian_access_revocations_school_guardian", "school_id", "guardian_link_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    school_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("schools.id", ondelete="RESTRICT"), index=True
+    )
+    student_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("students.id", ondelete="RESTRICT"), index=True
+    )
+    guardian_link_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("guardian_links.id", ondelete="RESTRICT"), index=True
+    )
+    auth_user_id: Mapped[uuid.UUID | None]
+    scope: Mapped[str] = mapped_column(String(16))
+    reason: Mapped[str] = mapped_column(String(500))
+    actor: Mapped[str] = mapped_column(String(254))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class DonorProfile(Base):
     __tablename__ = "donor_profiles"
 

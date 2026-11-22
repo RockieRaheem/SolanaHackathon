@@ -110,6 +110,11 @@ class StudentProfileUpdate(BaseModel):
     guardian_email: EmailStr | None = None
 
 
+class GuardianAccessRevocationCreate(BaseModel):
+    scope: str = Field(pattern="^(portal|statements|both)$")
+    reason: str = Field(min_length=10, max_length=500)
+
+
 class StudentTransfer(BaseModel):
     class_id: uuid.UUID
     stream_id: uuid.UUID | None = None

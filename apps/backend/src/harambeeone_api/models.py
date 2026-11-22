@@ -666,6 +666,47 @@ class GuardianAccessRevocation(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class LearnerLegalHold(Base):
+    __tablename__ = "learner_legal_holds"
+    __table_args__ = (
+        CheckConstraint(
+            "category in ('legal_proceeding','financial_dispute','safeguarding',"
+            "'regulatory','other')",
+            name="ck_learner_legal_holds_category",
+        ),
+        CheckConstraint(
+            "(released_at is null and released_by is null and release_reason is null) or "
+            "(released_at is not null and released_by is not null and release_reason is not null)",
+            name="ck_learner_legal_holds_release_state",
+        ),
+        Index("ix_learner_legal_holds_school_student", "school_id", "student_id"),
+        Index(
+            "uq_learner_legal_holds_active",
+            "school_id",
+            "student_id",
+            unique=True,
+            postgresql_where=text("released_at is null"),
+            sqlite_where=text("released_at is null"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    school_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("schools.id", ondelete="RESTRICT"), index=True
+    )
+    student_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("students.id", ondelete="RESTRICT"), index=True
+    )
+    category: Mapped[str] = mapped_column(String(24))
+    reference: Mapped[str | None] = mapped_column(String(120))
+    reason: Mapped[str] = mapped_column(String(500))
+    placed_by: Mapped[str] = mapped_column(String(254))
+    placed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    released_by: Mapped[str | None] = mapped_column(String(254))
+    release_reason: Mapped[str | None] = mapped_column(String(500))
+    released_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class DonorProfile(Base):
     __tablename__ = "donor_profiles"
 

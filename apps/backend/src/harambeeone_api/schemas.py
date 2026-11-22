@@ -115,6 +115,18 @@ class GuardianAccessRevocationCreate(BaseModel):
     reason: str = Field(min_length=10, max_length=500)
 
 
+class LearnerLegalHoldCreate(BaseModel):
+    category: str = Field(
+        pattern="^(legal_proceeding|financial_dispute|safeguarding|regulatory|other)$"
+    )
+    reference: str | None = Field(default=None, max_length=120)
+    reason: str = Field(min_length=10, max_length=500)
+
+
+class LearnerLegalHoldRelease(BaseModel):
+    reason: str = Field(min_length=10, max_length=500)
+
+
 class StudentTransfer(BaseModel):
     class_id: uuid.UUID
     stream_id: uuid.UUID | None = None

@@ -19,6 +19,7 @@ from harambeeone_api.accounts import router as accounts_router
 from harambeeone_api.audit import router as audit_router
 from harambeeone_api.billing import router as billing_router
 from harambeeone_api.dashboard import router as dashboard_router
+from harambeeone_api.data_governance import router as data_governance_router
 from harambeeone_api.database import database_is_ready
 from harambeeone_api.finance import router as finance_router
 from harambeeone_api.integrations import router as integrations_router
@@ -77,6 +78,7 @@ app.include_router(reports_router)
 app.include_router(reopening_router)
 app.include_router(rollover_router)
 app.include_router(dashboard_router)
+app.include_router(data_governance_router)
 app.include_router(sponsors_router)
 app.include_router(staff_access_router)
 app.include_router(support_router)

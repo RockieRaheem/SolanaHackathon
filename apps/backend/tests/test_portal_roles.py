@@ -18,6 +18,7 @@ from harambeeone_api.models import (
     GuardianAccountLink,
     GuardianInvitation,
     GuardianLink,
+    LearnerLegalHold,
     Person,
     School,
     SchoolMembership,
@@ -234,6 +235,51 @@ def test_owner_revocation_immediately_removes_guardian_access(portal_workspace) 
         id=values["guardian_user_id"], email="guardian@example.com"
     )
     assert client.get("/api/v1/guardian/learners").json() == []
+
+
+def test_owner_places_and_releases_one_active_legal_hold(portal_workspace) -> None:
+    engine, current_user, values = portal_workspace
+    client = TestClient(app)
+    payload = {
+        "category": "financial_dispute",
+        "reference": "CASE-2026-14",
+        "reason": "The learner account is part of a documented fee dispute.",
+    }
+    without_mfa = client.post(
+        f"/api/v1/data-governance/learners/{values['learner_id']}/legal-holds",
+        json=payload,
+    )
+    assert without_mfa.status_code == 403
+    assert without_mfa.headers["X-HarambeeOne-Code"] == "MFA_REQUIRED"
+
+    current_user["value"] = privileged_user(values["staff_id"], "bursar@school.test")
+    placed = client.post(
+        f"/api/v1/data-governance/learners/{values['learner_id']}/legal-holds",
+        json=payload,
+    )
+    assert placed.status_code == 201, placed.text
+    assert placed.json()["status"] == "active"
+    duplicate = client.post(
+        f"/api/v1/data-governance/learners/{values['learner_id']}/legal-holds",
+        json=payload,
+    )
+    assert duplicate.status_code == 409
+
+    released = client.post(
+        f"/api/v1/data-governance/legal-holds/{placed.json()['id']}/release",
+        json={"reason": "The documented dispute was resolved and signed off."},
+    )
+    assert released.status_code == 200, released.text
+    assert released.json()["status"] == "released"
+    with Session(engine) as session:
+        hold = session.scalar(select(LearnerLegalHold))
+        assert hold is not None and hold.released_at is not None
+
+    replacement = client.post(
+        f"/api/v1/data-governance/learners/{values['learner_id']}/legal-holds",
+        json={**payload, "reference": "CASE-2026-15"},
+    )
+    assert replacement.status_code == 201
 
 
 def test_invitation_rejects_cross_school_guardian(portal_workspace) -> None:

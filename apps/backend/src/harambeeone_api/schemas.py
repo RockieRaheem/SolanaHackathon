@@ -133,6 +133,12 @@ class RetentionPolicyActivate(BaseModel):
     lawful_basis: str = Field(min_length=20, max_length=500)
 
 
+class LearnerAnonymisationCreate(BaseModel):
+    reason: str = Field(min_length=20, max_length=500)
+    confirmation_admission_no: str = Field(min_length=1, max_length=40)
+    confirmation_phrase: str = Field(pattern="^ANONYMISE$")
+
+
 class StudentTransfer(BaseModel):
     class_id: uuid.UUID
     stream_id: uuid.UUID | None = None

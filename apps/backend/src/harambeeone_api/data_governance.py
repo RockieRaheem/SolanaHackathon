@@ -1,3 +1,5 @@
+import hashlib
+import json
 import uuid
 from calendar import monthrange
 from datetime import UTC, datetime
@@ -6,20 +8,26 @@ from decimal import Decimal
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from harambeeone_api.auth import SchoolContext, require_permission, require_privileged_session
 from harambeeone_api.database import get_session
 from harambeeone_api.models import (
     AuditEvent,
     GuardianAccountLink,
+    GuardianInvitation,
     GuardianLink,
+    LearnerAnonymisation,
     LearnerLegalHold,
     LedgerEntry,
+    Person,
     SchoolRetentionPolicy,
     Student,
+    SupportCase,
+    SupportReferral,
 )
 from harambeeone_api.schemas import (
+    LearnerAnonymisationCreate,
     LearnerLegalHoldCreate,
     LearnerLegalHoldRelease,
     RetentionPolicyActivate,
@@ -146,6 +154,17 @@ def review_learner_retention(
         )
         .limit(1)
     )
+    support_history = session.scalar(
+        select(SupportCase.id).where(
+            SupportCase.school_id == context.school_id,
+            SupportCase.student_id == student_id,
+        ).limit(1)
+    ) or session.scalar(
+        select(SupportReferral.id).where(
+            SupportReferral.school_id == context.school_id,
+            SupportReferral.student_id == student_id,
+        ).limit(1)
+    )
     blockers: list[str] = []
     review_after = None
     if policy is None:
@@ -164,6 +183,8 @@ def review_learner_retention(
         blockers.append("The learner account has a non-zero balance")
     if portal_access is not None:
         blockers.append("Verified guardian portal access is still active")
+    if support_history is not None:
+        blockers.append("Support or campaign history requires a separate safeguarding review")
     return {
         "student_id": student.id,
         "status": student.status,
@@ -173,9 +194,175 @@ def review_learner_retention(
         "account_balance": balance,
         "active_legal_hold": active_hold is not None,
         "guardian_portal_access": portal_access is not None,
+        "support_history": support_history is not None,
         "eligible_for_anonymisation_review": not blockers,
         "blockers": blockers,
         "automatic_action": False,
+    }
+
+
+@router.post("/learners/{student_id}/anonymise")
+def anonymise_learner(
+    student_id: uuid.UUID,
+    payload: LearnerAnonymisationCreate,
+    session: Session = Depends(get_session),
+    context: SchoolContext = Depends(require_permission("students:write")),
+) -> dict:
+    _owner(context)
+    student = session.scalar(
+        select(Student)
+        .where(Student.id == student_id, Student.school_id == context.school_id)
+        .options(
+            selectinload(Student.person),
+            selectinload(Student.guardians).selectinload(GuardianLink.person),
+        )
+        .with_for_update()
+    )
+    if student is None:
+        raise HTTPException(status_code=404, detail="Learner not found")
+    if student.anonymized_at is not None:
+        raise HTTPException(status_code=409, detail="Learner is already anonymised")
+    if payload.confirmation_admission_no.strip() != student.admission_no:
+        raise HTTPException(status_code=422, detail="Admission number confirmation does not match")
+    review = review_learner_retention(student_id, session, context)
+    if not review["eligible_for_anonymisation_review"]:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "message": "Learner is not eligible for anonymisation",
+                "blockers": review["blockers"],
+            },
+        )
+    policy = _active_policy(session, context.school_id)
+    if policy is None:
+        raise HTTPException(status_code=409, detail="No approved retention policy is active")
+
+    guardian_links = list(student.guardians)
+    guardian_ids = [link.id for link in guardian_links]
+    identity_payload = {
+        "student": {
+            "admission_no": student.admission_no,
+            "learner_identification_number": student.learner_identification_number,
+            "first_name": student.person.first_name,
+            "middle_name": student.person.middle_name,
+            "last_name": student.person.last_name,
+            "date_of_birth": student.person.date_of_birth.isoformat()
+            if student.person.date_of_birth
+            else None,
+        },
+        "guardians": [
+            {
+                "link_id": str(link.id),
+                "person_id": str(link.person_id),
+                "name": [link.person.first_name, link.person.middle_name, link.person.last_name],
+                "phone": link.person.phone,
+                "email": link.person.email,
+            }
+            for link in guardian_links
+        ],
+    }
+    original_hash = hashlib.sha256(
+        json.dumps(identity_payload, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    now = datetime.now(UTC)
+    anonymisation = LearnerAnonymisation(
+        school_id=context.school_id,
+        student_id=student.id,
+        retention_policy_id=policy.id,
+        original_identity_hash=original_hash,
+        minimized_fields_json=json.dumps(
+            [
+                "learner_name",
+                "date_of_birth",
+                "learner_identification_number",
+                "admission_number",
+                "nationality",
+                "previous_school",
+                "special_needs",
+                "guardian_identity",
+                "guardian_contacts",
+                "guardian_invitations",
+            ],
+            separators=(",", ":"),
+        ),
+        reason=payload.reason.strip(),
+        actor=context.actor,
+        executed_at=now,
+    )
+    session.add(anonymisation)
+    session.flush()
+
+    if guardian_ids:
+        invitations = session.scalars(
+            select(GuardianInvitation).where(
+                GuardianInvitation.school_id == context.school_id,
+                GuardianInvitation.guardian_link_id.in_(guardian_ids),
+            )
+        ).all()
+        for invitation in invitations:
+            if invitation.status == "pending":
+                invitation.status = "revoked"
+                invitation.revoked_at = now
+            invitation.invited_email = f"anonymised-{invitation.id.hex}@invalid.local"
+            invitation.accepted_by_user_id = None
+
+    original_guardian_people = {link.person.id: link.person for link in guardian_links}
+    for index, link in enumerate(guardian_links, start=1):
+        placeholder = Person(
+            first_name="Former",
+            last_name=f"Guardian {student.id.hex[:6].upper()}-{index}",
+        )
+        session.add(placeholder)
+        session.flush()
+        link.person = placeholder
+        link.relationship = "other"
+        link.can_receive_statements = False
+    session.flush()
+    for person_id, person in original_guardian_people.items():
+        student_reference = session.scalar(
+            select(Student.id).where(Student.person_id == person_id).limit(1)
+        )
+        guardian_reference = session.scalar(
+            select(GuardianLink.id).where(GuardianLink.person_id == person_id).limit(1)
+        )
+        if student_reference is None and guardian_reference is None:
+            session.delete(person)
+
+    student.person.first_name = "Former"
+    student.person.middle_name = None
+    student.person.last_name = f"Learner {student.id.hex[:8].upper()}"
+    student.person.phone = None
+    student.person.email = None
+    student.person.date_of_birth = None
+    student.admission_no = f"ANON-{student.id.hex[:12].upper()}"
+    student.learner_identification_number = None
+    student.gender = "other"
+    student.nationality = "Not retained"
+    student.previous_school = None
+    student.special_needs = None
+    student.status = "archived"
+    student.status_changed_at = now
+    student.anonymized_at = now
+    session.add(
+        AuditEvent(
+            school_id=context.school_id,
+            entity_type="learner_anonymisation",
+            entity_id=anonymisation.id,
+            action="executed",
+            actor=context.actor,
+            summary=(
+                f"Pseudonymised live learner identity under retention policy "
+                f"version {policy.version}; financial evidence preserved"
+            ),
+        )
+    )
+    session.commit()
+    return {
+        "anonymisation_id": anonymisation.id,
+        "student_id": student.id,
+        "admission_no": student.admission_no,
+        "anonymized_at": student.anonymized_at,
+        "financial_evidence_preserved": True,
     }
 
 

@@ -40,13 +40,13 @@ export default async function StudentProfilePage({ params }: { params: Promise<{
       description={`${profile.admission_no} · ${profile.status} · ${profile.boarding_status.replace('_', ' ')} learner`}
       actions={<>
         <Link className="btn" href="/students"><ArrowLeft size={15} />Registry</Link>
-        <ProfileEditor studentId={id} profile={profile} />
-        <ProfileActions studentId={id} schoolId={profile.school_id} currentStatus={profile.status} />
+        {!profile.anonymized_at && <ProfileEditor studentId={id} profile={profile} />}
+        {!profile.anonymized_at && <ProfileActions studentId={id} schoolId={profile.school_id} currentStatus={profile.status} />}
       </>}
     />
     <LearnerAccount studentId={id} />
     <LearnerLegalHolds studentId={id} />
-    <LearnerRetentionReview studentId={id} />
+    <LearnerRetentionReview studentId={id} admissionNo={profile.admission_no} anonymizedAt={profile.anonymized_at} />
     <section className="panel guardian-register">
       <SectionHeader title="Guardians" subtitle="Authorized family contacts; access can be withdrawn immediately with permanent evidence." />
       <div className="attention-list">
@@ -60,7 +60,7 @@ export default async function StudentProfilePage({ params }: { params: Promise<{
               Portal: {guardian.portal_access_active ? 'active' : 'not linked'} · Statements: {guardian.can_receive_statements ? 'allowed' : 'withdrawn'}
             </small>
           </div>
-          <GuardianAccessManager studentId={id} guardian={guardian} />
+          {!profile.anonymized_at && <GuardianAccessManager studentId={id} guardian={guardian} />}
         </div>)}
       </div>
     </section>

@@ -749,6 +749,7 @@ def get_student_profile(
         "date_of_birth": student.person.date_of_birth,
         "gender": student.gender,
         "status": student.status,
+        "anonymized_at": student.anonymized_at,
         "boarding_status": student.boarding_status,
         "nationality": student.nationality,
         "previous_school": student.previous_school,
@@ -900,6 +901,8 @@ def update_student_status(
     )
     if student is None:
         raise HTTPException(status_code=404, detail="Learner not found")
+    if student.anonymized_at is not None:
+        raise HTTPException(status_code=409, detail="An anonymised learner cannot be changed")
     if student.status == payload.status:
         raise HTTPException(status_code=409, detail="Learner already has this status")
     student.status = payload.status
@@ -947,6 +950,8 @@ def update_student_profile(
     )
     if student is None:
         raise HTTPException(status_code=404, detail="Learner not found")
+    if student.anonymized_at is not None:
+        raise HTTPException(status_code=409, detail="An anonymised learner cannot be changed")
     if link is None:
         raise HTTPException(status_code=422, detail="Primary guardian does not belong to learner")
     before = _profile_snapshot(student, link)
@@ -1020,6 +1025,8 @@ def transfer_student(
     )
     if student is None:
         raise HTTPException(status_code=404, detail="Learner not found")
+    if student.anonymized_at is not None:
+        raise HTTPException(status_code=409, detail="An anonymised learner cannot be moved")
     period = resolve_period(
         session,
         school_id=context.school_id,

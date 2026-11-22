@@ -311,6 +311,7 @@ class Student(Base):
     status_changed_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+    anonymized_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     boarding_status: Mapped[str] = mapped_column(String(20), default="day")
     nationality: Mapped[str] = mapped_column(String(60), default="Ugandan")
     previous_school: Mapped[str | None] = mapped_column(String(160))
@@ -740,6 +741,32 @@ class LearnerLegalHold(Base):
     released_by: Mapped[str | None] = mapped_column(String(254))
     release_reason: Mapped[str | None] = mapped_column(String(500))
     released_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class LearnerAnonymisation(Base):
+    __tablename__ = "learner_anonymisations"
+    __table_args__ = (
+        UniqueConstraint("student_id", name="uq_learner_anonymisations_student"),
+        Index("ix_learner_anonymisations_school_time", "school_id", "executed_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    school_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("schools.id", ondelete="RESTRICT"), index=True
+    )
+    student_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("students.id", ondelete="RESTRICT"), index=True
+    )
+    retention_policy_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("school_retention_policies.id", ondelete="RESTRICT")
+    )
+    original_identity_hash: Mapped[str] = mapped_column(String(64))
+    minimized_fields_json: Mapped[str] = mapped_column(Text)
+    reason: Mapped[str] = mapped_column(String(500))
+    actor: Mapped[str] = mapped_column(String(254))
+    executed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
 
 
 class DonorProfile(Base):

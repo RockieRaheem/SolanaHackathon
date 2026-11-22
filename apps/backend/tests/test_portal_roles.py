@@ -1,6 +1,7 @@
 import hashlib
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 
 import pytest
 from fastapi.testclient import TestClient
@@ -13,17 +14,21 @@ from harambeeone_api.auth import AuthenticatedUser, get_current_user
 from harambeeone_api.database import Base, get_session
 from harambeeone_api.main import app
 from harambeeone_api.models import (
+    AcademicPeriod,
+    AcademicYear,
     DonorProfile,
     GuardianAccessRevocation,
     GuardianAccountLink,
     GuardianInvitation,
     GuardianLink,
+    LearnerAnonymisation,
     LearnerLegalHold,
     Person,
     School,
     SchoolMembership,
     SchoolRetentionPolicy,
     Student,
+    SupportCase,
     SupportNotification,
     SupportNotificationOutbox,
 )
@@ -344,6 +349,161 @@ def test_retention_policy_versions_and_review_fail_closed(portal_workspace) -> N
         f"/api/v1/data-governance/learners/{values['learner_id']}/retention-review"
     )
     assert "An active legal hold blocks lifecycle action" in blocked.json()["blockers"]
+
+
+def test_owner_anonymises_only_an_eligible_learner(portal_workspace) -> None:
+    engine, current_user, values = portal_workspace
+    client = TestClient(app)
+    current_user["value"] = privileged_user(values["staff_id"], "bursar@school.test")
+    policy = client.put(
+        "/api/v1/data-governance/retention-policy",
+        json={
+            "inactive_learner_months": 12,
+            "policy_reference": "BOARD-MINUTE-2026-12",
+            "lawful_basis": (
+                "The board approved pseudonymisation after the documented inactive period."
+            ),
+        },
+    )
+    assert policy.status_code == 200
+    with Session(engine) as session:
+        student = session.get(Student, values["learner_id"])
+        assert student is not None
+        student.status = "archived"
+        student.status_changed_at = datetime.now(UTC) - timedelta(days=400)
+        session.commit()
+
+    current_user["value"] = AuthenticatedUser(
+        id=values["staff_id"], email="bursar@school.test"
+    )
+    without_mfa = client.post(
+        f"/api/v1/data-governance/learners/{values['learner_id']}/anonymise",
+        json={
+            "reason": "The approved retention review found no remaining operational need.",
+            "confirmation_admission_no": "PS-001",
+            "confirmation_phrase": "ANONYMISE",
+        },
+    )
+    assert without_mfa.status_code == 403
+    assert without_mfa.headers["X-HarambeeOne-Code"] == "MFA_REQUIRED"
+
+    current_user["value"] = privileged_user(values["staff_id"], "bursar@school.test")
+    mismatch = client.post(
+        f"/api/v1/data-governance/learners/{values['learner_id']}/anonymise",
+        json={
+            "reason": "The approved retention review found no remaining operational need.",
+            "confirmation_admission_no": "WRONG",
+            "confirmation_phrase": "ANONYMISE",
+        },
+    )
+    assert mismatch.status_code == 422
+    completed = client.post(
+        f"/api/v1/data-governance/learners/{values['learner_id']}/anonymise",
+        json={
+            "reason": "The approved retention review found no remaining operational need.",
+            "confirmation_admission_no": "PS-001",
+            "confirmation_phrase": "ANONYMISE",
+        },
+    )
+    assert completed.status_code == 200, completed.text
+    assert completed.json()["financial_evidence_preserved"] is True
+    assert completed.json()["admission_no"].startswith("ANON-")
+    with Session(engine) as session:
+        student = session.get(Student, values["learner_id"])
+        evidence = session.scalar(select(LearnerAnonymisation))
+        guardian = session.get(GuardianLink, values["guardian_id"])
+        assert student is not None and student.anonymized_at is not None
+        assert student.person.first_name == "Former"
+        assert student.person.date_of_birth is None
+        assert student.learner_identification_number is None
+        assert evidence is not None and len(evidence.original_identity_hash) == 64
+        assert guardian is not None and guardian.person.first_name == "Former"
+        assert guardian.person.email is None and guardian.can_receive_statements is False
+
+    replay = client.post(
+        f"/api/v1/data-governance/learners/{values['learner_id']}/anonymise",
+        json={
+            "reason": "This replay must not alter the already sealed learner identity.",
+            "confirmation_admission_no": completed.json()["admission_no"],
+            "confirmation_phrase": "ANONYMISE",
+        },
+    )
+    assert replay.status_code == 409
+
+
+def test_support_history_blocks_anonymisation(portal_workspace) -> None:
+    engine, current_user, values = portal_workspace
+    client = TestClient(app)
+    current_user["value"] = privileged_user(values["staff_id"], "bursar@school.test")
+    policy = client.put(
+        "/api/v1/data-governance/retention-policy",
+        json={
+            "inactive_learner_months": 1,
+            "policy_reference": "SAFEGUARDING-RETENTION-1",
+            "lawful_basis": "The approved safeguarding policy requires separate campaign review.",
+        },
+    )
+    assert policy.status_code == 200
+    with Session(engine) as session:
+        student = session.get(Student, values["learner_id"])
+        assert student is not None
+        student.status = "archived"
+        student.status_changed_at = datetime.now(UTC) - timedelta(days=60)
+        year = AcademicYear(
+            school_id=values["school_id"],
+            name="2026",
+            year=2026,
+            start_date=date(2026, 1, 1),
+            end_date=date(2026, 12, 31),
+            status="closed",
+        )
+        session.add(year)
+        session.flush()
+        period = AcademicPeriod(
+            academic_year_id=year.id,
+            school_id=values["school_id"],
+            name="Term 1",
+            sequence=1,
+            opening_date=date(2026, 1, 1),
+            due_date=date(2026, 2, 1),
+            closing_date=date(2026, 4, 30),
+            status="closed",
+        )
+        session.add(period)
+        session.flush()
+        session.add(
+            SupportCase(
+                school_id=values["school_id"],
+                period_id=period.id,
+                student_id=values["learner_id"],
+                public_code="SAFE-HISTORY-1",
+                title="Closed safeguarded case",
+                public_summary="Historical safeguarding record retained for separate review.",
+                need_category="school_fees",
+                target_amount=Decimal("100"),
+                status="closed",
+                created_by="owner@school.test",
+            )
+        )
+        session.commit()
+
+    review = client.get(
+        f"/api/v1/data-governance/learners/{values['learner_id']}/retention-review"
+    )
+    assert review.status_code == 200
+    assert (
+        "Support or campaign history requires a separate safeguarding review"
+        in review.json()["blockers"]
+    )
+    blocked = client.post(
+        f"/api/v1/data-governance/learners/{values['learner_id']}/anonymise",
+        json={
+            "reason": "This must remain blocked until separate safeguarding review.",
+            "confirmation_admission_no": "PS-001",
+            "confirmation_phrase": "ANONYMISE",
+        },
+    )
+    assert blocked.status_code == 409
 
 
 def test_invitation_rejects_cross_school_guardian(portal_workspace) -> None:

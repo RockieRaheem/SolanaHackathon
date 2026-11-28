@@ -18,6 +18,14 @@ The project also includes **Harambee Support**, an isolated workflow that lets a
 > [!IMPORTANT]
 > HarambeeOne is an actively developed MVP, not a production payment processor. Real-money use still requires licensed payment-provider integrations, operational controls, backups, security review, and Ugandan privacy and legal review.
 
+### Current verification snapshot — 28 November 2026
+
+- The live schema is at Alembic revision `c5a7e2d9f104`.
+- All 157 backend tests, Ruff, web ESLint, TypeScript validation, and the optimized 55-route production build pass.
+- Restricted-pilot controls, recent MFA for privileged actions, controlled learner-data lifecycle workflows, and role-minimized learner profiles are implemented.
+- Sensitive learner-profile disclosures create immutable, tenant-private, value-free access evidence; actual learner and guardian values are not copied into that evidence.
+- Production approval remains blocked on the incomplete R5-R8 privacy, upload, observability, and capacity gates; isolated authenticated E2E journeys and provider-side backup/recovery evidence also remain outstanding.
+
 ## Product scope
 
 The active product serves the school bursar and the minimum learner, guardian, and school structure needed for finance.

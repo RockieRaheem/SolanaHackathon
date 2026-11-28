@@ -48,6 +48,7 @@ from harambeeone_api.models import (
     SchoolMembership,
     SchoolOrganization,
     SchoolProgramme,
+    SensitiveDataAccessEvent,
     Stream,
     Student,
 )
@@ -729,53 +730,163 @@ def get_student_profile(
     )
     paid = -totals.get("payment", Decimal("0"))
     balance = sum(totals.values(), Decimal("0"))
+    full_identity_access = context.role in {"owner", "bursar"}
+    access_level = (
+        "full"
+        if full_identity_access
+        else "cashier_minimum"
+        if context.role == "cashier"
+        else "audit_minimum"
+    )
+    disclosed_fields = (
+        [
+            "admission_no",
+            "learner_identification_number",
+            "learner_name",
+            "date_of_birth",
+            "gender",
+            "boarding_status",
+            "nationality",
+            "previous_school",
+            "special_needs",
+            "guardian_name",
+            "guardian_relationship",
+            "guardian_phone",
+            "guardian_email",
+            "guardian_access_status",
+            "financial_summary",
+            "payment_history",
+        ]
+        if full_identity_access
+        else [
+            "admission_no",
+            "learner_name",
+            "boarding_status",
+            "guardian_name",
+            "guardian_relationship",
+            "guardian_phone_masked",
+            "financial_summary",
+            "payment_history",
+        ]
+        if context.role == "cashier"
+        else [
+            "admission_no",
+            "learner_name",
+            "boarding_status",
+            "guardian_relationship",
+            "financial_summary",
+            "payment_history",
+        ]
+    )
     guardian_link_ids = [link.id for link in student.guardians]
-    portal_guardian_ids = set(
-        session.scalars(
-            select(GuardianAccountLink.guardian_link_id).where(
-                GuardianAccountLink.school_id == context.school_id,
-                GuardianAccountLink.guardian_link_id.in_(guardian_link_ids),
+    portal_guardian_ids = (
+        set(
+            session.scalars(
+                select(GuardianAccountLink.guardian_link_id).where(
+                    GuardianAccountLink.school_id == context.school_id,
+                    GuardianAccountLink.guardian_link_id.in_(guardian_link_ids),
+                )
+            ).all()
+        )
+        if guardian_link_ids
+        else set()
+    )
+    guardian_rows = []
+    for link in student.guardians:
+        if full_identity_access:
+            guardian_name = f"{link.person.first_name} {link.person.last_name}"
+            guardian_phone = link.person.phone
+            guardian_email = link.person.email
+        elif context.role == "cashier":
+            guardian_name = f"{link.person.first_name} {link.person.last_name}"
+            digits = "".join(
+                character for character in (link.person.phone or "") if character.isdigit()
             )
-        ).all()
-    ) if guardian_link_ids else set()
-    return {
+            guardian_phone = f"•••• {digits[-4:]}" if digits else None
+            guardian_email = None
+        else:
+            guardian_name = "Primary guardian" if link.is_primary else "Guardian"
+            guardian_phone = None
+            guardian_email = None
+        guardian_rows.append(
+            {
+                "id": link.person.id,
+                "link_id": link.id,
+                "first_name": link.person.first_name if full_identity_access else None,
+                "last_name": link.person.last_name if full_identity_access else None,
+                "name": guardian_name,
+                "relationship": link.relationship,
+                "phone": guardian_phone,
+                "email": guardian_email,
+                "is_primary": link.is_primary,
+                "can_receive_statements": (
+                    link.can_receive_statements if full_identity_access else None
+                ),
+                "portal_access_active": (
+                    link.id in portal_guardian_ids if full_identity_access else None
+                ),
+            }
+        )
+    access_event = SensitiveDataAccessEvent(
+        school_id=context.school_id,
+        student_id=student.id,
+        actor_user_id=context.user.id,
+        actor_role=context.role,
+        purpose="learner_financial_account",
+        access_level=access_level,
+        disclosed_fields_json=json.dumps(disclosed_fields, separators=(",", ":")),
+    )
+    session.add(access_event)
+    session.flush()
+    access_events = []
+    if context.role != "cashier":
+        access_events = [
+            {
+                "id": item.id,
+                "actor_user_id": item.actor_user_id,
+                "actor_role": item.actor_role,
+                "purpose": item.purpose,
+                "access_level": item.access_level,
+                "disclosed_fields": json.loads(item.disclosed_fields_json),
+                "occurred_at": item.occurred_at,
+            }
+            for item in session.scalars(
+                select(SensitiveDataAccessEvent)
+                .where(
+                    SensitiveDataAccessEvent.school_id == context.school_id,
+                    SensitiveDataAccessEvent.student_id == student.id,
+                )
+                .order_by(
+                    SensitiveDataAccessEvent.occurred_at.desc(), SensitiveDataAccessEvent.id.desc()
+                )
+                .limit(20)
+            ).all()
+        ]
+    response = {
         "id": student.id,
         "school_id": student.school_id,
         "admission_no": student.admission_no,
-        "learner_identification_number": student.learner_identification_number,
+        "learner_identification_number": (
+            student.learner_identification_number if full_identity_access else None
+        ),
         "first_name": student.person.first_name,
         "middle_name": student.person.middle_name,
         "last_name": student.person.last_name,
-        "date_of_birth": student.person.date_of_birth,
-        "gender": student.gender,
+        "date_of_birth": student.person.date_of_birth if full_identity_access else None,
+        "gender": student.gender if full_identity_access else None,
         "status": student.status,
         "anonymized_at": student.anonymized_at,
         "boarding_status": student.boarding_status,
-        "nationality": student.nationality,
-        "previous_school": student.previous_school,
-        "special_needs": student.special_needs,
+        "nationality": student.nationality if full_identity_access else None,
+        "previous_school": student.previous_school if full_identity_access else None,
+        "special_needs": student.special_needs if full_identity_access else None,
         "placement": {
             "class_name": current.academic_class.name if current else None,
             "stream_name": current.stream.name if current and current.stream else None,
             "academic_year": current.academic_year if current else None,
             "term": current.term if current else None,
         },
-        "guardians": [
-            {
-                "id": link.person.id,
-                "link_id": link.id,
-                "first_name": link.person.first_name,
-                "last_name": link.person.last_name,
-                "name": f"{link.person.first_name} {link.person.last_name}",
-                "relationship": link.relationship,
-                "phone": link.person.phone,
-                "email": link.person.email,
-                "is_primary": link.is_primary,
-                "can_receive_statements": link.can_receive_statements,
-                "portal_access_active": link.id in portal_guardian_ids,
-            }
-            for link in student.guardians
-        ],
+        "guardians": guardian_rows,
         "financials": {"billed": charged, "paid": paid, "balance": balance},
         "payments": [
             {
@@ -788,7 +899,28 @@ def get_student_profile(
             }
             for payment in payments
         ],
+        "access": {
+            "level": access_level,
+            "can_manage_learner": full_identity_access,
+            "can_manage_guardian_access": full_identity_access,
+            "can_view_access_evidence": context.role != "cashier",
+            "redacted_fields": []
+            if full_identity_access
+            else [
+                "learner_identification_number",
+                "date_of_birth",
+                "gender",
+                "nationality",
+                "previous_school",
+                "special_needs",
+                "guardian_email",
+                "guardian_access_status",
+            ],
+        },
+        "sensitive_access_events": access_events,
     }
+    session.commit()
+    return response
 
 
 @router.post("/students/{student_id}/guardians/{guardian_link_id}/access-revocations")
@@ -828,11 +960,13 @@ def revoke_guardian_access(
     revoke_statements = payload.scope in {"statements", "both"}
     if revoke_portal and account_link is None:
         pending_invitation = session.scalar(
-            select(GuardianInvitation).where(
+            select(GuardianInvitation)
+            .where(
                 GuardianInvitation.school_id == context.school_id,
                 GuardianInvitation.guardian_link_id == guardian.id,
                 GuardianInvitation.status == "pending",
-            ).limit(1)
+            )
+            .limit(1)
         )
         if pending_invitation is None and not revoke_statements:
             raise HTTPException(status_code=409, detail="Guardian portal access is not active")
@@ -875,8 +1009,7 @@ def revoke_guardian_access(
             action="revoked",
             actor=context.actor,
             summary=(
-                f"Revoked {payload.scope} access for guardian of learner; "
-                f"evidence {revocation.id}"
+                f"Revoked {payload.scope} access for guardian of learner; evidence {revocation.id}"
             ),
         )
     )

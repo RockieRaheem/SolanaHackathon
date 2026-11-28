@@ -382,6 +382,31 @@ class LearnerProfileCorrection(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class SensitiveDataAccessEvent(Base):
+    """Immutable, value-free evidence of a sensitive learner-profile disclosure."""
+
+    __tablename__ = "sensitive_data_access_events"
+    __table_args__ = (
+        Index("ix_sensitive_access_school_student_time", "school_id", "student_id", "occurred_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    school_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("schools.id", ondelete="RESTRICT"), index=True
+    )
+    student_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("students.id", ondelete="RESTRICT"), index=True
+    )
+    actor_user_id: Mapped[uuid.UUID] = mapped_column(index=True)
+    actor_role: Mapped[str] = mapped_column(String(20))
+    purpose: Mapped[str] = mapped_column(String(80))
+    access_level: Mapped[str] = mapped_column(String(20))
+    disclosed_fields_json: Mapped[str] = mapped_column(Text)
+    occurred_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
 class LearnerTransferCase(Base):
     __tablename__ = "learner_transfer_cases"
     __table_args__ = (

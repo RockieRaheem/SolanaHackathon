@@ -1,0 +1,25 @@
+[package]
+name = "somafund-campaign"
+version = "0.1.0"
+description = "Non-custodial, target-controlled school-fee campaign contributions"
+edition = "2021"
+license = "MIT"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+name = "somafund_campaign"
+
+[features]
+default = []
+anchor-debug = ["anchor-lang/anchor-debug"]
+cpi = ["no-entrypoint"]
+custom-heap = []
+custom-panic = []
+idl-build = ["anchor-lang/idl-build"]
+no-entrypoint = []
+no-idl = []
+no-log-ix-name = []
+
+[dependencies]
+anchor-lang = "1.2.2"
+

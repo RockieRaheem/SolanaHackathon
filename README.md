@@ -84,7 +84,9 @@ Ugandan school support often comes from many small contributors, including relat
 | Public transaction signature | Consent evidence and private family context |
 | Transaction success evidence | Allocation, school receipt, roles, and audit workflow |
 
-This MVP deliberately uses **devnet** and the native System and Memo Programs; it does not deploy a custom program or claim production custody. The configured UGX-to-SOL quote is a fixed judging/demo value, not a market oracle. A production launch would require mainnet treasury governance, regulated fiat/off-ramp partners, live pricing, key-management controls, monitoring, and legal review.
+The repository now includes a tested, non-custodial Anchor program under [`solana/`](solana/) for the next contribution-flow revision. Its campaign PDA fixes the school recipient and target, transfers every donation directly to the school through a System Program CPI, rejects overfunding, and permanently closes that campaign when its exact target is reached. The currently deployed app continues to use the verified native System and Memo Program flow until this custom program is deployed to devnet and its Program ID is configured; the repository does not misrepresent the compilation-only address as a deployed contract.
+
+The configured UGX-to-SOL quote remains a fixed judging/demo value, not a market oracle. A production launch would require mainnet treasury governance, regulated fiat/off-ramp partners, live pricing, key-management controls, monitoring, independent program review, and legal review.
 
 ### Judge demo path
 
@@ -187,7 +189,7 @@ Campaign money must never be sent to a guardian or learner. A target cannot exce
 | Database | Supabase PostgreSQL | Financial ledger, tenant data, RLS, triggers, and audit evidence |
 | Migrations | Alembic | Versioned database changes and security policies |
 | AI | Gemma 4 through the Gemini API | Optional, consented, privacy-minimized case review |
-| Solana | Kit, Wallet Standard, System Program | Devnet wallet connection, transfer, and public transaction proof |
+| Solana | Kit, Wallet Standard, Anchor, System and Memo Programs | Devnet wallet connection, target-controlled campaign program, transfer, and public transaction proof |
 | Tooling | pnpm, uv, Ruff, Pytest, ESLint | Reproducible development and verification |
 
 ## Repository layout
@@ -199,6 +201,7 @@ HarambeeOne/
 |  - backend/              # Active FastAPI application and Alembic migrations
 |- packages/
 |  - shared/               # Shared TypeScript vocabulary
+|- solana/                 # Target-controlled SomaFund Anchor program
 |- docs/                   # Roadmap, architecture, security, and integration notes
 |- SUPPORT/                # Product documents, diagrams, and brand assets
 |- docker-compose.yml      # Optional local PostgreSQL, Redis, and RabbitMQ services

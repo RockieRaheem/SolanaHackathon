@@ -11,6 +11,9 @@ __pycache__
 .next-dev
 dist
 target
+solana/.anchor/
+solana/test-ledger/
+solana/target/deploy/*.json
 .env
 .env.local
 .env.*.local

@@ -451,6 +451,23 @@ Only after the bursar completion gate:
 
 ## Production-readiness programme
 
+### Priority override - target-controlled Solana campaign program
+
+Status: **IN PROGRESS**
+
+The user explicitly prioritized a small custom donation program for the Dev3pack
+Solana submission on 2026-11-28. Phase A is complete: the repository contains a
+pinned Anchor 1.2.2 program with one campaign PDA, school-signed immutable
+initialization, direct donor-to-school SOL transfer by System Program CPI,
+zero/overflow/over-target rejection, a privacy-safe checkout hash event, and
+automatic permanent campaign closure at the exact target. Three host tests pass.
+
+The program is intentionally non-custodial and stores no learner, guardian,
+invoice, consent, or narrative data. Phase B remains incomplete until the program
+is built for SBF, deployed to devnet with a real deployment key, integrated into
+the checkout and RPC verifier, and exercised end to end. The compilation-only
+address must not be submitted as a deployed smart-contract address.
+
 The user explicitly authorized production hardening on 2026-11-17 after the bursar completion gate. This programme does not label HarambeeOne production-ready merely because the application builds. Each phase must retain its own evidence, and external requirements must remain visibly blocked until the responsible provider or reviewer supplies proof.
 
 ### Priority override - limited real-data pilot code gate — **IN PROGRESS · R1 DEFERRED BY USER**

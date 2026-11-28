@@ -473,7 +473,10 @@ on-chain while wallet WebSocket confirmation failed was independently verified
 and posted once through the normal receipt and ledger workflow. The donor client
 now extracts such broadcast signatures and automatically attempts server-side
 confirmation, preserving a visible retry path if that confirmation is temporarily
-unavailable. Focused ESLint and TypeScript validation pass.
+unavailable. The public gateway now allows a bounded 45-second confirmation
+window because server-side Solana status and transaction proof checks may each
+consume an RPC round trip; unrelated API requests retain the 15-second limit.
+Focused ESLint and TypeScript validation pass.
 
 The user explicitly authorized production hardening on 2026-11-17 after the bursar completion gate. This programme does not label HarambeeOne production-ready merely because the application builds. Each phase must retain its own evidence, and external requirements must remain visibly blocked until the responsible provider or reviewer supplies proof.
 

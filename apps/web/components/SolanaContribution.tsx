@@ -49,6 +49,29 @@ type Confirmation = {
 
 const memoProgram = address('MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr');
 
+function errorMessage(reason: unknown): string {
+  return reason instanceof Error ? reason.message : 'The Solana contribution could not be completed.';
+}
+
+function signatureFromSendError(reason: unknown): string | null {
+  const messages: string[] = [];
+  let current: unknown = reason;
+  const visited = new Set<unknown>();
+  while (current && !visited.has(current)) {
+    visited.add(current);
+    if (current instanceof Error) messages.push(current.message);
+    else if (typeof current === 'string') messages.push(current);
+    current = typeof current === 'object' && current !== null && 'cause' in current
+      ? (current as { cause?: unknown }).cause
+      : null;
+  }
+  for (const message of messages) {
+    const match = message.match(/\(([1-9A-HJ-NP-Za-km-z]{64,128})\)/);
+    if (match) return match[1];
+  }
+  return null;
+}
+
 export default function SolanaContribution({ code }: { code: string }) {
   const client = useClient<SolanaClient>();
   const walletStatus = useWalletStatus(client);
@@ -118,6 +141,7 @@ export default function SolanaContribution({ code }: { code: string }) {
     setError('');
     setConfirmed(null);
     if (!checkoutKey.current) checkoutKey.current = crypto.randomUUID();
+    let activeIntent: SolanaIntent | null = null;
     try {
       setPhase('Creating a protected checkout...');
       const profile = await fetch('/api/backend/api/v1/donor/profile', { cache: 'no-store' });
@@ -130,6 +154,7 @@ export default function SolanaContribution({ code }: { code: string }) {
         donor_display_name: donorName.trim() || null,
         idempotency_key: checkoutKey.current,
       }) as SolanaIntent;
+      activeIntent = created;
       setIntent(created);
       setPhase('Approve the exact transfer in your wallet...');
       const transfer = getTransferSolInstruction({
@@ -146,8 +171,20 @@ export default function SolanaContribution({ code }: { code: string }) {
       setSignature(transactionSignature);
       await confirmTransfer(created, transactionSignature);
     } catch (reason) {
+      const recoverableSignature = signatureFromSendError(reason);
+      if (activeIntent && recoverableSignature) {
+        setSignature(recoverableSignature);
+        try {
+          await confirmTransfer(activeIntent, recoverableSignature);
+          return;
+        } catch (confirmationReason) {
+          setPhase('');
+          setError(`The transfer was sent but its receipt is not posted yet. Retry confirmation below. ${errorMessage(confirmationReason)}`);
+          return;
+        }
+      }
       setPhase('');
-      setError(reason instanceof Error ? reason.message : 'The Solana contribution could not be completed.');
+      setError(errorMessage(reason));
     }
   }
 

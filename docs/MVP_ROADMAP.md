@@ -468,6 +468,13 @@ is built for SBF, deployed to devnet with a real deployment key, integrated into
 the checkout and RPC verifier, and exercised end to end. The compilation-only
 address must not be submitted as a deployed smart-contract address.
 
+2026-11-28 recovery hardening: a native devnet contribution that was finalized
+on-chain while wallet WebSocket confirmation failed was independently verified
+and posted once through the normal receipt and ledger workflow. The donor client
+now extracts such broadcast signatures and automatically attempts server-side
+confirmation, preserving a visible retry path if that confirmation is temporarily
+unavailable. Focused ESLint and TypeScript validation pass.
+
 The user explicitly authorized production hardening on 2026-11-17 after the bursar completion gate. This programme does not label HarambeeOne production-ready merely because the application builds. Each phase must retain its own evidence, and external requirements must remain visibly blocked until the responsible provider or reviewer supplies proof.
 
 ### Priority override - limited real-data pilot code gate — **IN PROGRESS · R1 DEFERRED BY USER**

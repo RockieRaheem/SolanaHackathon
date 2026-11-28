@@ -13,6 +13,7 @@ dist
 target
 .env
 .env.local
+.env.*.local
 coverage
 .DS_Store
 *.log
@@ -21,3 +22,6 @@ test-ledger.db
 playwright-report/
 test-results/
 .auth/
+.pnpm-store/
+*.sqlite
+*.sqlite3

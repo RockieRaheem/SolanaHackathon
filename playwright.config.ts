@@ -6,6 +6,8 @@ const browserChannel = process.env.E2E_BROWSER_CHANNEL?.trim();
 
 export default defineConfig({
   testDir: './e2e',
+  // Financial mutations are intentionally serial so evidence remains
+  // deterministic inside the dedicated resettable E2E school.
   fullyParallel: false,
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 2 : 0,

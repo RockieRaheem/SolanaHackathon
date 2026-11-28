@@ -1,3 +1,4 @@
+# Active applications and internal packages share one reproducible lockfile.
 packages:
   - 'apps/*'
   - 'packages/*'

@@ -5,25 +5,30 @@
 </p>
 
 <p align="center">
-  <strong>One reliable financial record for every learner.</strong><br />
-  A bursar-first school finance platform for Uganda, with privacy-preserving learner support.
+  <strong>Verified school-fee funding, from contribution to learner ledger.</strong><br />
+  A bursar-first platform for Uganda with consent-controlled campaigns and accountable Solana donations.
 </p>
 
 HarambeeOne brings learner billing, payments, requirements, receipts, reconciliation, arrears, and financial reporting into one accountable workspace. Its core is an immutable learner ledger: balances are calculated from traceable financial entries instead of being stored as unexplained totals.
 
 The project also includes **Harambee Support**, an isolated workflow that lets a school turn a verified learner obligation into an anonymous, consent-controlled support campaign. Contributions are never treated as received until settlement is independently verified and the learner ledger is updated atomically: Solana transfers are checked server-side through RPC, while off-chain rails require school verification.
 
-> **Solana Hackathon build -- SomaFund:** parents, relatives, diaspora family members, employers, and sponsors can collaboratively fund a verified school-fee obligation with devnet SOL. The donor signs from their own wallet; HarambeeOne verifies the transfer on Solana before crediting the learner's private school account. [See the complete Solana integration](#how-solana-is-used).
+> **Solana Hackathon build -- SomaFund:** parents, relatives, diaspora family members, employers, and sponsors can collaboratively fund a verified school-fee obligation with devnet SOL. The donor signs from their own wallet; HarambeeOne verifies the transfer on Solana before crediting the learner's private school account. A deployed Anchor program adds immutable campaign targets, direct-to-school transfers, overfunding protection, and automatic on-chain closure at the exact target. [See the complete Solana integration](#how-solana-is-used).
+
+<p align="center">
+  <a href="https://explorer.solana.com/address/FxTu3z3VrMfxCFgSnk4b2Ldu8h5QbYyNdQee7QeA5KLw?cluster=devnet"><strong>Deployed Solana devnet program: FxTu3z...A5KLw</strong></a>
+</p>
 
 > [!IMPORTANT]
 > HarambeeOne is an actively developed MVP, not a production payment processor. Real-money use still requires licensed payment-provider integrations, operational controls, backups, security review, and Ugandan privacy and legal review.
 
-### Current verification snapshot — 28 November 2026
+### Current verification snapshot — 29 November 2026
 
 - The live schema is at Alembic revision `c5a7e2d9f104`.
 - All 157 backend tests, Ruff, web ESLint, TypeScript validation, and the optimized 55-route production build pass.
 - Restricted-pilot controls, recent MFA for privileged actions, controlled learner-data lifecycle workflows, and role-minimized learner profiles are implemented.
 - Sensitive learner-profile disclosures create immutable, tenant-private, value-free access evidence; actual learner and guardian values are not copied into that evidence.
+- The SomaFund Anchor program compiles to a 137 KB SBF artifact, its three target-control unit tests pass, and program `FxTu3z3VrMfxCFgSnk4b2Ldu8h5QbYyNdQee7QeA5KLw` is deployed on Solana devnet.
 - Production approval remains blocked on the incomplete R5-R8 privacy, upload, observability, and capacity gates; isolated authenticated E2E journeys and provider-side backup/recovery evidence also remain outstanding.
 
 ## Product scope
@@ -52,7 +57,27 @@ The active product serves the school bursar and the minimum learner, guardian, a
 
 ## How Solana is used
 
-SomaFund uses Solana as the public payment and proof layer for collaborative school-fee support. It is not a decorative wallet connection or a simulated transaction table: a donor authorizes a real **devnet SOL transfer** to a school-controlled wallet, and the backend independently reads Solana RPC before any financial record is posted.
+SomaFund uses Solana as the public payment, proof, and campaign-control layer for collaborative school-fee support. It is not a decorative wallet connection or a simulated transaction table. Donors authorize real **devnet SOL transfers** from their own wallets, schools receive funds directly, and HarambeeOne independently verifies on-chain evidence before posting anything to the private learner ledger.
+
+### Deployed SomaFund smart contract
+
+| Item | Value |
+| --- | --- |
+| Network | Solana devnet |
+| Framework | Anchor 1.2.2 / Rust |
+| Program ID | `FxTu3z3VrMfxCFgSnk4b2Ldu8h5QbYyNdQee7QeA5KLw` |
+| Explorer | [Inspect the deployed program](https://explorer.solana.com/address/FxTu3z3VrMfxCFgSnk4b2Ldu8h5QbYyNdQee7QeA5KLw?cluster=devnet) |
+| Source | [`solana/programs/somafund_campaign/src/lib.rs`](solana/programs/somafund_campaign/src/lib.rs) |
+
+The small, non-custodial Anchor program enforces the rules that matter most for donations:
+
+- `initialize_campaign` creates a deterministic campaign PDA. The verified school wallet signs initialization and becomes the campaign's immutable recipient.
+- `donate` moves SOL directly from the donor to that school wallet through a System Program CPI. The program never holds or withdraws donated money.
+- Zero-value donations, arithmetic overflow, the wrong campaign account, the wrong recipient, donations after closure, and any contribution that would exceed the target are rejected on-chain.
+- The exact final contribution sets `closed = true`; subsequent donations fail automatically.
+- A privacy-safe checkout hash and contribution event support server reconciliation without putting a learner's name, admission number, story, photograph, guardian details, or invoice on-chain.
+
+The web application already provides an end-to-end native System Program and Memo Program donation rail with server-side RPC verification and atomic learner-ledger posting. The deployed custom program is the target-control revision of that rail; migrating the browser checkout and verifier to call its `donate` instruction is the remaining integration step. This distinction keeps the submission technically truthful while making the deployed contract independently inspectable.
 
 ### End-to-end contribution flow
 
@@ -84,7 +109,7 @@ Ugandan school support often comes from many small contributors, including relat
 | Public transaction signature | Consent evidence and private family context |
 | Transaction success evidence | Allocation, school receipt, roles, and audit workflow |
 
-The repository now includes a tested, non-custodial Anchor program under [`solana/`](solana/) for the next contribution-flow revision. Its campaign PDA fixes the school recipient and target, transfers every donation directly to the school through a System Program CPI, rejects overfunding, and permanently closes that campaign when its exact target is reached. The currently deployed app continues to use the verified native System and Memo Program flow until this custom program is deployed to devnet and its Program ID is configured; the repository does not misrepresent the compilation-only address as a deployed contract.
+The contract deliberately contains no escrow or withdrawal instruction. It cannot redirect contributions, edit a target, or reveal school records. Supabase PostgreSQL remains authoritative for consent, learner obligations, allocations, receipts, roles, and audits; Solana remains the public proof and enforcement layer.
 
 The configured UGX-to-SOL quote remains a fixed judging/demo value, not a market oracle. A production launch would require mainnet treasury governance, regulated fiat/off-ramp partners, live pricing, key-management controls, monitoring, independent program review, and legal review.
 

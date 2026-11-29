@@ -3,6 +3,13 @@
 This Anchor program is the small on-chain enforcement layer for HarambeeOne's
 SomaFund donations. It does not store learner data or hold donated funds.
 
+## Devnet deployment
+
+- Program ID: `FxTu3z3VrMfxCFgSnk4b2Ldu8h5QbYyNdQee7QeA5KLw`
+- Explorer: [Solana devnet program](https://explorer.solana.com/address/FxTu3z3VrMfxCFgSnk4b2Ldu8h5QbYyNdQee7QeA5KLw?cluster=devnet)
+- Framework: Anchor 1.2.2
+- Upgrade authority: the private deployment wallet; no key material is committed
+
 ## Guarantees
 
 - The verified school wallet signs campaign initialization and becomes the
@@ -33,12 +40,11 @@ anchor keys sync
 anchor build
 solana config set --url devnet
 solana balance
-anchor deploy --provider.cluster devnet
+anchor program deploy --provider.cluster devnet
 ```
 
-`anchor keys sync` replaces the compilation-only address currently committed in
-`declare_id!`, `Anchor.toml`, and the generated IDL with the public key of the
-local deployment keypair. Never commit `target/deploy/*.json`, a seed phrase, or
-any wallet private key. After deployment, the resulting devnet Program ID is the
-smart contract address used by HarambeeOne and the hackathon submission.
+`anchor keys sync` keeps `declare_id!`, `Anchor.toml`, and generated artifacts
+aligned with the local deployment keypair. Never commit `target/deploy/*.json`,
+a seed phrase, or any wallet private key. The committed Program ID is public;
+the deployment and upgrade authorities remain private.
 

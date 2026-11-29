@@ -3,9 +3,8 @@
 use anchor_lang::prelude::*;
 use anchor_lang::system_program::{transfer, Transfer};
 
-// This compilation address is replaced with the deployment key by `anchor keys sync`
-// before the first devnet deployment.
-declare_id!("EnncNdrVmZuSwbenuXs9WeiRWWzVEGbaaFSu5JFEcGbM");
+// Public address of the deployed SomaFund program on Solana devnet.
+declare_id!("FxTu3z3VrMfxCFgSnk4b2Ldu8h5QbYyNdQee7QeA5KLw");
 
 const CAMPAIGN_SEED: &[u8] = b"campaign";
 

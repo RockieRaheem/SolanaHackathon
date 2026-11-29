@@ -5,16 +5,15 @@ anchor_version = "1.2.2"
 resolution = true
 skip-lint = false
 
-[programs.localnet]
-somafund_campaign = "EnncNdrVmZuSwbenuXs9WeiRWWzVEGbaaFSu5JFEcGbM"
-
 [programs.devnet]
-somafund_campaign = "EnncNdrVmZuSwbenuXs9WeiRWWzVEGbaaFSu5JFEcGbM"
+somafund_campaign = "FxTu3z3VrMfxCFgSnk4b2Ldu8h5QbYyNdQee7QeA5KLw"
+
+[programs.localnet]
+somafund_campaign = "FxTu3z3VrMfxCFgSnk4b2Ldu8h5QbYyNdQee7QeA5KLw"
 
 [provider]
-cluster = "Devnet"
+cluster = "devnet"
 wallet = "~/.config/solana/id.json"
 
 [workspace]
 members = ["programs/somafund_campaign"]
-

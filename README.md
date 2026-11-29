@@ -19,6 +19,15 @@ The project also includes **Harambee Support**, an isolated workflow that lets a
   <a href="https://explorer.solana.com/address/FxTu3z3VrMfxCFgSnk4b2Ldu8h5QbYyNdQee7QeA5KLw?cluster=devnet"><strong>Deployed Solana devnet program: FxTu3z...A5KLw</strong></a>
 </p>
 
+## Live demo
+
+- **Application:** [harambeeone-somafund.vercel.app](https://harambeeone-somafund.vercel.app)
+- **Public campaigns:** [harambeeone-somafund.vercel.app/support](https://harambeeone-somafund.vercel.app/support)
+- **API health:** [harambeeone-api.vercel.app/health](https://harambeeone-api.vercel.app/health)
+- **Solana program:** [FxTu3z3VrMfxCFgSnk4b2Ldu8h5QbYyNdQee7QeA5KLw on devnet](https://explorer.solana.com/address/FxTu3z3VrMfxCFgSnk4b2Ldu8h5QbYyNdQee7QeA5KLw?cluster=devnet)
+
+The Vercel deployment uses separate Next.js and FastAPI projects. Browser requests pass through the Next.js API gateway to the FastAPI service; learner finance remains in Supabase PostgreSQL, while verified donation evidence is checked against Solana devnet.
+
 > [!IMPORTANT]
 > HarambeeOne is an actively developed MVP, not a production payment processor. Real-money use still requires licensed payment-provider integrations, operational controls, backups, security review, and Ugandan privacy and legal review.
 
@@ -29,6 +38,7 @@ The project also includes **Harambee Support**, an isolated workflow that lets a
 - Restricted-pilot controls, recent MFA for privileged actions, controlled learner-data lifecycle workflows, and role-minimized learner profiles are implemented.
 - Sensitive learner-profile disclosures create immutable, tenant-private, value-free access evidence; actual learner and guardian values are not copied into that evidence.
 - The SomaFund Anchor program compiles to a 137 KB SBF artifact, its three target-control unit tests pass, and program `FxTu3z3VrMfxCFgSnk4b2Ldu8h5QbYyNdQee7QeA5KLw` is deployed on Solana devnet.
+- The public Vercel deployment, API health, database readiness, public campaign list, and published campaign detail journey return successful production responses.
 - Production approval remains blocked on the incomplete R5-R8 privacy, upload, observability, and capacity gates; isolated authenticated E2E journeys and provider-side backup/recovery evidence also remain outstanding.
 
 ## Product scope

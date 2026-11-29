@@ -1,0 +1,8 @@
+.cache/
+.ruff_cache/
+.venv/
+.env*
+package.json
+tests/
+**/__pycache__/
+*.py[cod]

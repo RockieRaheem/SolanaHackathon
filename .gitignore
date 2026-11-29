@@ -26,5 +26,6 @@ playwright-report/
 test-results/
 .auth/
 .pnpm-store/
+.vercel/
 *.sqlite
 *.sqlite3

@@ -143,13 +143,14 @@ Strimz adds an optional recurring sponsorship path for donors who want to contri
 The integration is deliberately fail-closed:
 
 1. A school owner publishes and verifies the institution's Arc-testnet payout wallet. The configured wallet must exactly match the server-controlled Strimz merchant wallet.
-2. A donor chooses a monthly UGX sponsorship amount. HarambeeOne converts the disclosed demo quote to USDC's six-decimal smallest unit and creates one idempotent Strimz plan without learner identity in its metadata.
-3. Checkout happens on the Strimz-hosted page.
-4. HarambeeOne reads the raw webhook body and verifies the `strimz-signature` HMAC and five-minute timestamp tolerance before parsing the event.
-5. A successful charge is accepted only when the environment is test mode and its plan, subscription, charge, transaction hash, payer, merchant, payout wallet, and amount match the stored sponsorship exactly.
-6. The verified charge then uses the existing atomic Support settlement path to post the school payment, allocate it to the live learner obligation, issue a receipt, update the campaign, and retain immutable transaction evidence.
-7. Event IDs and provider charge IDs are unique. Safe retries cannot post a contribution twice. Charges that arrive after the target is funded or exceed the remaining balance are quarantined for review rather than silently credited.
-8. When the exact target is reached, HarambeeOne requests cancellation of the recurring subscription. A failed provider cancellation remains visibly `cancel_pending` for operational follow-up.
+2. The public campaign discovers MetaMask through EIP-6963 (with a legacy injected-provider fallback), asks the wallet to add or switch to Arc Testnet, and reads the selected address's exact test-USDC balance directly from the Arc USDC contract. The donor receives explicit Circle faucet and Arcscan links; the school wallet is never offered as the donor wallet.
+3. A donor chooses a monthly UGX sponsorship amount. HarambeeOne converts the disclosed demo quote to USDC's six-decimal smallest unit and creates one idempotent Strimz plan without learner identity in its metadata. The hosted checkout remains unavailable until the connected donor balance covers that exact plan amount.
+4. Authorization and checkout happen on the Strimz-hosted page. MetaMask retains every private key; HarambeeOne never requests a seed phrase, private key, or transaction signature for the recurring mandate.
+5. HarambeeOne reads the raw webhook body and verifies the `strimz-signature` HMAC and five-minute timestamp tolerance before parsing the event.
+6. A successful charge is accepted only when the environment is test mode and its plan, subscription, charge, transaction hash, payer, merchant, payout wallet, and amount match the stored sponsorship exactly.
+7. The verified charge then uses the existing atomic Support settlement path to post the school payment, allocate it to the live learner obligation, issue a receipt, update the campaign, and retain immutable transaction evidence.
+8. Event IDs and provider charge IDs are unique. Safe retries cannot post a contribution twice. Charges that arrive after the target is funded or exceed the remaining balance are quarantined for review rather than silently credited.
+9. When the exact target is reached, HarambeeOne requests cancellation of the recurring subscription. A failed provider cancellation remains visibly `cancel_pending` for operational follow-up.
 
 ### Strimz test setup
 
@@ -157,7 +158,8 @@ The integration is deliberately fail-closed:
 2. Configure `STRIMZ_SECRET_KEY`, `STRIMZ_WEBHOOK_SECRET`, `STRIMZ_MERCHANT_WALLET`, and `PUBLIC_WEB_URL` as server-only deployment variables. Never prefix these secrets with `NEXT_PUBLIC_` or commit them.
 3. Register `https://harambeeone-api.vercel.app/api/v1/support/integrations/strimz/webhook` in the Strimz test dashboard for subscription creation, charge success/failure, recovery, cancellation, lapse, and reactivation events.
 4. In HarambeeOne, add and verify a **Strimz · Arc testnet** payment destination using the same configured merchant wallet.
-5. Test with Arc-testnet USDC from the public campaign page and confirm the resulting learner-ledger entry and receipt.
+5. Install MetaMask, connect a separate donor account, and let HarambeeOne add or select Arc Testnet (chain ID `5042002`). Obtain no-value test USDC from the Circle faucet linked in the campaign checkout.
+6. Create the sponsorship, continue to the hosted Strimz authorization with the same donor address, and confirm the resulting signed webhook, learner-ledger entry, and receipt.
 
 The API defaults to `https://api-test.strimz.finance`, while checkout uses `https://checkout.strimz.finance`. This is a test integration only. It must not be represented as production payment processing until Strimz live service availability, legal review, treasury controls, monitoring, and provider acceptance testing are complete.
 

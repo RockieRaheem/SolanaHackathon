@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Literal
 from uuid import UUID
 
-from pydantic import AnyHttpUrl, Field, model_validator
+from pydantic import AnyHttpUrl, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PROJECT_ROOT = Path(__file__).resolve().parents[4]
@@ -51,6 +51,28 @@ class Settings(BaseSettings):
     solana_intent_ttl_minutes: int = Field(
         default=30, ge=5, le=120, alias="SOLANA_INTENT_TTL_MINUTES"
     )
+    public_web_url: AnyHttpUrl = Field(
+        default="http://localhost:3000", alias="PUBLIC_WEB_URL"
+    )
+    strimz_secret_key: SecretStr | None = Field(default=None, alias="STRIMZ_SECRET_KEY")
+    strimz_webhook_secret: SecretStr | None = Field(
+        default=None, alias="STRIMZ_WEBHOOK_SECRET"
+    )
+    strimz_api_url: AnyHttpUrl = Field(
+        default="https://api-test.strimz.finance", alias="STRIMZ_API_URL"
+    )
+    strimz_checkout_url: AnyHttpUrl = Field(
+        default="https://checkout.strimz.finance", alias="STRIMZ_CHECKOUT_URL"
+    )
+    strimz_merchant_wallet: str | None = Field(
+        default=None, alias="STRIMZ_MERCHANT_WALLET"
+    )
+    strimz_ugx_per_usdc: Decimal = Field(
+        default=Decimal("3700"), gt=0, alias="STRIMZ_DEMO_UGX_PER_USDC"
+    )
+    strimz_timeout_seconds: int = Field(
+        default=15, ge=3, le=60, alias="STRIMZ_TIMEOUT_SECONDS"
+    )
 
     @model_validator(mode="after")
     def validate_database_transport(self) -> "Settings":
@@ -82,7 +104,41 @@ class Settings(BaseSettings):
                 "REAL_DATA_PILOT_MODE requires at least one REAL_DATA_PILOT_SCHOOL_IDS value"
             )
 
+        if self.strimz_secret_key is not None:
+            secret = self.strimz_secret_key.get_secret_value()
+            if not secret.startswith("sk_test_"):
+                raise ValueError(
+                    "HarambeeOne currently permits only Strimz test-mode keys"
+                )
+        configured_strimz = (
+            self.strimz_secret_key,
+            self.strimz_webhook_secret,
+            self.strimz_merchant_wallet,
+        )
+        if any(configured_strimz) and not all(configured_strimz):
+            raise ValueError(
+                "STRIMZ_SECRET_KEY, STRIMZ_WEBHOOK_SECRET and "
+                "STRIMZ_MERCHANT_WALLET must be configured together"
+            )
+        if self.strimz_merchant_wallet is not None:
+            wallet = self.strimz_merchant_wallet.strip()
+            if len(wallet) != 42 or not wallet.startswith("0x"):
+                raise ValueError("STRIMZ_MERCHANT_WALLET must be an EVM address")
+            try:
+                int(wallet[2:], 16)
+            except ValueError as error:
+                raise ValueError("STRIMZ_MERCHANT_WALLET must be an EVM address") from error
+            self.strimz_merchant_wallet = wallet
+
         return self
+
+    @property
+    def strimz_enabled(self) -> bool:
+        return bool(
+            self.strimz_secret_key
+            and self.strimz_webhook_secret
+            and self.strimz_merchant_wallet
+        )
 
     @property
     def pilot_school_ids(self) -> frozenset[UUID]:

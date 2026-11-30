@@ -35,6 +35,7 @@ from harambeeone_api.requirements import router as requirements_router
 from harambeeone_api.rollover import router as rollover_router
 from harambeeone_api.sponsors import router as sponsors_router
 from harambeeone_api.staff_access import router as staff_access_router
+from harambeeone_api.strimz_support import router as strimz_support_router
 from harambeeone_api.students import router as students_router
 from harambeeone_api.support import router as support_router
 from harambeeone_api.support_assistants import router as support_assistants_router
@@ -84,6 +85,7 @@ app.include_router(staff_access_router)
 app.include_router(support_router)
 app.include_router(support_notifications_router)
 app.include_router(support_assistants_router)
+app.include_router(strimz_support_router)
 
 
 @app.exception_handler(IntegrityError)

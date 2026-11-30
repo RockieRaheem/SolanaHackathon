@@ -1053,6 +1053,15 @@ class SupportPledgeCreate(BaseModel):
     amount: Decimal = Field(gt=0, max_digits=18, decimal_places=2)
 
 
+class StrimzSponsorshipCreate(BaseModel):
+    payment_destination_id: uuid.UUID
+    idempotency_key: str = Field(min_length=16, max_length=80)
+    donor_display_name: str | None = Field(default=None, max_length=100)
+    monthly_amount_ugx: Decimal = Field(
+        ge=1, max_digits=18, decimal_places=2
+    )
+
+
 class SupportPledgeVerify(BaseModel):
     action: str = Field(pattern="^(verify|reject)$")
     reason: str | None = Field(default=None, max_length=240)
@@ -1066,7 +1075,7 @@ class SupportPledgeVerify(BaseModel):
 
 class SupportPaymentDestinationCreate(BaseModel):
     school_id: uuid.UUID
-    channel: str = Field(pattern="^(schoolpay|bank|mobile_money|solana)$")
+    channel: str = Field(pattern="^(schoolpay|bank|mobile_money|solana|strimz)$")
     label: str = Field(min_length=2, max_length=100)
     provider_name: str = Field(min_length=2, max_length=100)
     account_name: str = Field(min_length=2, max_length=160)
@@ -1088,6 +1097,14 @@ class SupportPaymentDestinationCreate(BaseModel):
             decoded_bytes = (decoded.bit_length() + 7) // 8
             if leading_zero_bytes + decoded_bytes != 32:
                 raise ValueError("Enter a valid base58 Solana wallet address")
+        if self.channel == "strimz":
+            reference = self.account_reference.strip()
+            if len(reference) != 42 or not reference.startswith("0x"):
+                raise ValueError("Enter a valid Arc payout wallet address")
+            try:
+                int(reference[2:], 16)
+            except ValueError as error:
+                raise ValueError("Enter a valid Arc payout wallet address") from error
         return self
 
 

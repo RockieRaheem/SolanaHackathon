@@ -2215,7 +2215,7 @@ class SupportPaymentDestination(Base):
     __table_args__ = (
         UniqueConstraint("school_id", "channel", "account_reference"),
         CheckConstraint(
-            "channel in ('schoolpay','bank','mobile_money','solana')",
+            "channel in ('schoolpay','bank','mobile_money','solana','strimz')",
             name="ck_support_payment_destinations_channel",
         ),
         CheckConstraint(
@@ -2269,6 +2269,109 @@ class SolanaDonationIntent(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class StrimzSponsorship(Base):
+    __tablename__ = "strimz_sponsorships"
+    __table_args__ = (
+        CheckConstraint("amount_minor >= 1000000", name="ck_strimz_sponsorship_amount"),
+        CheckConstraint("currency = 'USDC'", name="ck_strimz_sponsorship_currency"),
+        CheckConstraint("mode = 'test'", name="ck_strimz_sponsorship_mode"),
+        CheckConstraint(
+            "status in ('creating','ready','active','at_risk','cancel_pending',"
+            "'cancelled','lapsed','failed','closed')",
+            name="ck_strimz_sponsorship_status",
+        ),
+        Index("ix_strimz_sponsorship_case_status", "case_id", "status"),
+        UniqueConstraint("case_id", "idempotency_key", name="uq_strimz_sponsorship_key"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    case_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("support_cases.id", ondelete="RESTRICT"), index=True
+    )
+    school_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("schools.id", ondelete="RESTRICT"), index=True
+    )
+    payment_destination_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("support_payment_destinations.id", ondelete="RESTRICT"), index=True
+    )
+    donor_auth_user_id: Mapped[uuid.UUID | None] = mapped_column(index=True)
+    idempotency_key: Mapped[str] = mapped_column(String(80))
+    public_reference: Mapped[str] = mapped_column(String(32), unique=True)
+    donor_display_name: Mapped[str | None] = mapped_column(String(100))
+    strimz_plan_id: Mapped[str | None] = mapped_column(String(120), unique=True)
+    strimz_subscription_id: Mapped[str | None] = mapped_column(String(120), unique=True)
+    payer_address: Mapped[str | None] = mapped_column(String(42))
+    amount_minor: Mapped[int] = mapped_column(BigInteger)
+    currency: Mapped[str] = mapped_column(String(4), default="USDC")
+    quote_ugx_per_usdc: Mapped[Decimal] = mapped_column(Numeric(18, 6))
+    ugx_per_charge: Mapped[Decimal] = mapped_column(Numeric(18, 2))
+    mode: Mapped[str] = mapped_column(String(8), default="test")
+    status: Mapped[str] = mapped_column(String(20), default="creating")
+    failure_reason: Mapped[str | None] = mapped_column(String(240))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class StrimzWebhookEvent(Base):
+    __tablename__ = "strimz_webhook_events"
+    __table_args__ = (
+        CheckConstraint("mode = 'test'", name="ck_strimz_webhook_mode"),
+        CheckConstraint(
+            "status in ('processing','processed','ignored')",
+            name="ck_strimz_webhook_status",
+        ),
+        Index("ix_strimz_webhook_type_time", "event_type", "received_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    event_id: Mapped[str] = mapped_column(String(120), unique=True)
+    delivery_id: Mapped[str | None] = mapped_column(String(120), unique=True)
+    event_type: Mapped[str] = mapped_column(String(48))
+    mode: Mapped[str] = mapped_column(String(8), default="test")
+    payload_hash: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(16), default="processing")
+    received_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class StrimzChargeEvidence(Base):
+    __tablename__ = "strimz_charge_evidence"
+    __table_args__ = (
+        CheckConstraint("amount_minor > 0", name="ck_strimz_charge_amount"),
+        CheckConstraint(
+            "status in ('confirmed','allocated','requires_review')",
+            name="ck_strimz_charge_status",
+        ),
+        Index("ix_strimz_charge_sponsorship_time", "sponsorship_id", "block_timestamp"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    sponsorship_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("strimz_sponsorships.id", ondelete="RESTRICT"), index=True
+    )
+    pledge_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("support_pledges.id", ondelete="RESTRICT"), unique=True, index=True
+    )
+    event_id: Mapped[str] = mapped_column(String(120), unique=True)
+    charge_id: Mapped[str] = mapped_column(String(120), unique=True)
+    transaction_id: Mapped[str] = mapped_column(String(120), unique=True)
+    onchain_tx_hash: Mapped[str] = mapped_column(String(66), unique=True)
+    payer_address: Mapped[str] = mapped_column(String(42))
+    merchant_address: Mapped[str] = mapped_column(String(42))
+    amount_minor: Mapped[int] = mapped_column(BigInteger)
+    fee_amount_minor: Mapped[int] = mapped_column(BigInteger)
+    net_amount_minor: Mapped[int] = mapped_column(BigInteger)
+    block_number: Mapped[int] = mapped_column(BigInteger)
+    block_timestamp: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str] = mapped_column(String(20), default="confirmed")
+    review_reason: Mapped[str | None] = mapped_column(String(240))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class SupportReceiptSequence(Base):

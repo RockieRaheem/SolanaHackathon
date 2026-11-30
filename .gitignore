@@ -27,5 +27,6 @@ test-results/
 .auth/
 .pnpm-store/
 .vercel/
+.runtime/
 *.sqlite
 *.sqlite3

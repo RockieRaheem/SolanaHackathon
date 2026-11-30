@@ -36,6 +36,7 @@ from harambeeone_api.models import (
     School,
     SettlementAnchor,
     SolanaDonationIntent,
+    StrimzChargeEvidence,
     Student,
     StudentRequirement,
     SupportAiReview,
@@ -77,6 +78,7 @@ from harambeeone_api.solana_payments import (
     SolanaIntentCreate,
     verify_solana_transfer,
 )
+from harambeeone_api.strimz_payments import require_strimz
 from harambeeone_api.support_assistants import (
     finish_assistant_usage,
     gemma_response_text,
@@ -2162,6 +2164,15 @@ def create_payment_destination(
             status_code=422,
             detail=f"The account name must exactly match the institution name: {school.name}",
         )
+    if payload.channel == "strimz":
+        settings = require_strimz()
+        if payload.account_reference.strip().casefold() != (
+            settings.strimz_merchant_wallet or ""
+        ).casefold():
+            raise HTTPException(
+                status_code=422,
+                detail="The Arc payout wallet must match the configured Strimz merchant wallet",
+            )
     destination = SupportPaymentDestination(
         school_id=context.school_id,
         channel=payload.channel,
@@ -2211,6 +2222,15 @@ def decide_payment_destination(
     )
     if destination is None:
         raise HTTPException(status_code=404, detail="Payment destination not found")
+    if payload.action == "verify" and destination.channel == "strimz":
+        settings = require_strimz()
+        if destination.account_reference.casefold() != (
+            settings.strimz_merchant_wallet or ""
+        ).casefold():
+            raise HTTPException(
+                status_code=409,
+                detail="The Strimz payout wallet no longer matches server configuration",
+            )
     destination.verification_status = "verified" if payload.action == "verify" else "disabled"
     destination.verified_by = context.actor if payload.action == "verify" else None
     destination.verified_at = datetime.now(UTC) if payload.action == "verify" else None
@@ -2974,7 +2994,11 @@ def verify_support_pledge(
         context.user.id.int == 0
         and (context.user.email or "").startswith("solana:")
     )
-    if not verified_solana_system:
+    verified_strimz_system = (
+        context.user.id.int == 0
+        and (context.user.email or "").startswith("strimz:")
+    )
+    if not (verified_solana_system or verified_strimz_system):
         require_privileged_session(context)
     pledge = session.scalar(
         select(SupportPledge)
@@ -3075,6 +3099,7 @@ def verify_support_pledge(
             detail="The school payment destination is no longer verified",
         )
     solana_intent = None
+    strimz_charge = None
     if destination.channel == "solana":
         solana_intent = session.scalar(
             select(SolanaDonationIntent).where(SolanaDonationIntent.pledge_id == pledge.id)
@@ -3083,6 +3108,15 @@ def verify_support_pledge(
             raise HTTPException(
                 status_code=409,
                 detail="Solana contributions require server-side chain confirmation",
+            )
+    elif destination.channel == "strimz":
+        strimz_charge = session.scalar(
+            select(StrimzChargeEvidence).where(StrimzChargeEvidence.pledge_id == pledge.id)
+        )
+        if strimz_charge is None or strimz_charge.status != "allocated":
+            raise HTTPException(
+                status_code=409,
+                detail="Strimz contributions require a verified signed charge event",
             )
     payment_id = uuid.uuid4()
     financial_reference = (
@@ -3132,12 +3166,24 @@ def verify_support_pledge(
         id=uuid.uuid4(),
         payment_id=payment.id,
         commitment_hash=commitment,
-        network="solana-devnet" if destination.channel == "solana" else "offchain",
-        status="confirmed" if destination.channel == "solana" else "pending",
-        transaction_signature=(
-            solana_intent.transaction_signature if solana_intent is not None else None
+        network=(
+            "solana-devnet"
+            if destination.channel == "solana"
+            else "arc-testnet" if destination.channel == "strimz" else "offchain"
         ),
-        confirmation_slot=(solana_intent.confirmation_slot if solana_intent is not None else None),
+        status=(
+            "confirmed" if destination.channel in {"solana", "strimz"} else "pending"
+        ),
+        transaction_signature=(
+            solana_intent.transaction_signature
+            if solana_intent is not None
+            else strimz_charge.onchain_tx_hash if strimz_charge is not None else None
+        ),
+        confirmation_slot=(
+            solana_intent.confirmation_slot
+            if solana_intent is not None
+            else strimz_charge.block_number if strimz_charge is not None else None
+        ),
     )
     pledge.status = "verified"
     pledge.payment_id = payment.id

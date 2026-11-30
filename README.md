@@ -6,12 +6,12 @@
 
 <p align="center">
   <strong>Verified school-fee funding, from contribution to learner ledger.</strong><br />
-  A bursar-first platform for Uganda with consent-controlled campaigns and accountable Solana donations.
+  A bursar-first platform for Uganda with consent-controlled campaigns, accountable Solana donations, and recurring Strimz sponsorships.
 </p>
 
 HarambeeOne brings learner billing, payments, requirements, receipts, reconciliation, arrears, and financial reporting into one accountable workspace. Its core is an immutable learner ledger: balances are calculated from traceable financial entries instead of being stored as unexplained totals.
 
-The project also includes **Harambee Support**, an isolated workflow that lets a school turn a verified learner obligation into an anonymous, consent-controlled support campaign. Contributions are never treated as received until settlement is independently verified and the learner ledger is updated atomically: Solana transfers are checked server-side through RPC, while off-chain rails require school verification.
+The project also includes **Harambee Support**, an isolated workflow that lets a school turn a verified learner obligation into an anonymous, consent-controlled support campaign. Contributions are never treated as received until settlement is independently verified and the learner ledger is updated atomically: Solana transfers are checked server-side through RPC, Strimz recurring USDC charges are accepted only from signed webhooks, and off-chain rails require school verification.
 
 > **Solana Hackathon build -- SomaFund:** parents, relatives, diaspora family members, employers, and sponsors can collaboratively fund a verified school-fee obligation with devnet SOL. The donor signs from their own wallet; HarambeeOne verifies the transfer on Solana before crediting the learner's private school account. A deployed Anchor program adds immutable campaign targets, direct-to-school transfers, overfunding protection, and automatic on-chain closure at the exact target. [See the complete Solana integration](#how-solana-is-used).
 
@@ -31,13 +31,14 @@ The Vercel deployment uses separate Next.js and FastAPI projects. Browser reques
 > [!IMPORTANT]
 > HarambeeOne is an actively developed MVP, not a production payment processor. Real-money use still requires licensed payment-provider integrations, operational controls, backups, security review, and Ugandan privacy and legal review.
 
-### Current verification snapshot — 29 November 2026
+### Current verification snapshot — 30 November 2026
 
-- The live schema is at Alembic revision `c5a7e2d9f104`.
-- All 157 backend tests, Ruff, web ESLint, TypeScript validation, and the optimized 55-route production build pass.
+- The live schema is at Alembic revision `d6b8f3a1c205`.
+- All 161 backend tests, Ruff, web ESLint, TypeScript validation, and the optimized 55-route production build pass.
 - Restricted-pilot controls, recent MFA for privileged actions, controlled learner-data lifecycle workflows, and role-minimized learner profiles are implemented.
 - Sensitive learner-profile disclosures create immutable, tenant-private, value-free access evidence; actual learner and guardian values are not copied into that evidence.
 - The SomaFund Anchor program compiles to a 137 KB SBF artifact, its three target-control unit tests pass, and program `FxTu3z3VrMfxCFgSnk4b2Ldu8h5QbYyNdQee7QeA5KLw` is deployed on Solana devnet.
+- The Strimz Arc-testnet path has exact API, hosted-checkout, webhook-signature, replay, settlement-matching, ledger-posting, and duplicate-event tests. External checkout acceptance remains disabled until the deployment has its own Strimz test credentials and registered webhook.
 - The public Vercel deployment, API health, database readiness, public campaign list, and published campaign detail journey return successful production responses.
 - Production approval remains blocked on the incomplete R5-R8 privacy, upload, observability, and capacity gates; isolated authenticated E2E journeys and provider-side backup/recovery evidence also remain outstanding.
 
@@ -134,6 +135,31 @@ The configured UGX-to-SOL quote remains a fixed judging/demo value, not a market
 7. Observe the confirmed slot, official receipt, learner-ledger credit, updated campaign total, and Solana Explorer link.
 
 See the [SomaFund Solana build guide](docs/SOMAFUND_SOLANA_HACKATHON.md), [MVP roadmap](docs/MVP_ROADMAP.md), and [Support expansion plan](docs/HARAMBEE_SUPPORT_EXPANSION_PLAN.md).
+
+## How Strimz is used
+
+Strimz adds an optional recurring sponsorship path for donors who want to contribute monthly USDC toward a published, verified learner obligation. HarambeeOne creates a monthly plan from the server, redirects the donor to Strimz's hosted checkout, and does not handle the donor's wallet credentials or private keys.
+
+The integration is deliberately fail-closed:
+
+1. A school owner publishes and verifies the institution's Arc-testnet payout wallet. The configured wallet must exactly match the server-controlled Strimz merchant wallet.
+2. A donor chooses a monthly UGX sponsorship amount. HarambeeOne converts the disclosed demo quote to USDC's six-decimal smallest unit and creates one idempotent Strimz plan without learner identity in its metadata.
+3. Checkout happens on the Strimz-hosted page.
+4. HarambeeOne reads the raw webhook body and verifies the `strimz-signature` HMAC and five-minute timestamp tolerance before parsing the event.
+5. A successful charge is accepted only when the environment is test mode and its plan, subscription, charge, transaction hash, payer, merchant, payout wallet, and amount match the stored sponsorship exactly.
+6. The verified charge then uses the existing atomic Support settlement path to post the school payment, allocate it to the live learner obligation, issue a receipt, update the campaign, and retain immutable transaction evidence.
+7. Event IDs and provider charge IDs are unique. Safe retries cannot post a contribution twice. Charges that arrive after the target is funded or exceed the remaining balance are quarantined for review rather than silently credited.
+8. When the exact target is reached, HarambeeOne requests cancellation of the recurring subscription. A failed provider cancellation remains visibly `cancel_pending` for operational follow-up.
+
+### Strimz test setup
+
+1. Obtain a Strimz **test** secret key, webhook secret, and Arc-testnet merchant wallet. Live keys are intentionally rejected by the current application.
+2. Configure `STRIMZ_SECRET_KEY`, `STRIMZ_WEBHOOK_SECRET`, `STRIMZ_MERCHANT_WALLET`, and `PUBLIC_WEB_URL` as server-only deployment variables. Never prefix these secrets with `NEXT_PUBLIC_` or commit them.
+3. Register `https://harambeeone-api.vercel.app/api/v1/support/integrations/strimz/webhook` in the Strimz test dashboard for subscription creation, charge success/failure, recovery, cancellation, lapse, and reactivation events.
+4. In HarambeeOne, add and verify a **Strimz · Arc testnet** payment destination using the same configured merchant wallet.
+5. Test with Arc-testnet USDC from the public campaign page and confirm the resulting learner-ledger entry and receipt.
+
+The API defaults to `https://api-test.strimz.finance`, while checkout uses `https://checkout.strimz.finance`. This is a test integration only. It must not be represented as production payment processing until Strimz live service availability, legal review, treasury controls, monitoring, and provider acceptance testing are complete.
 
 ### Deferred
 

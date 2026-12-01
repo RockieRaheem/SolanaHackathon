@@ -3,7 +3,7 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { AlertTriangle, ArrowRightLeft, BarChart3, BookOpen, CalendarDays, ChevronDown, ClipboardCheck, ExternalLink, FileUp, GraduationCap, HandHeart, LayoutDashboard, ListChecks, LogOut, Menu, PlugZap, ReceiptText, RefreshCw, Settings, ShieldCheck, Users, WalletCards, X } from 'lucide-react';
+import { AlertTriangle, ArrowRightLeft, BarChart3, Bell, BookOpen, CalendarDays, ChevronDown, ClipboardCheck, ExternalLink, FileUp, GraduationCap, HandHeart, LayoutDashboard, ListChecks, LogOut, Menu, PlugZap, ReceiptText, RefreshCw, Settings, ShieldCheck, Users, WalletCards, X } from 'lucide-react';
 import { useState } from 'react';
 import { useEffect } from 'react';
 import { clearPrimarySchool, getPrimarySchool, SchoolLoadError } from '@/lib/school';
@@ -12,10 +12,12 @@ import { getDashboardBootstrap } from '@/lib/dashboard';
 import { createClient } from '@/lib/supabase/client';
 import { signOutAndRedirect } from '@/lib/sign-out';
 import { getPilotStatus, type PilotStatus } from '@/lib/pilot';
+import NotificationIndicator from '@/components/NotificationIndicator';
 
 const navGroups = [
   { label: 'Overview', items: [
     { label: 'Bursar command', href: '/dashboard', icon: LayoutDashboard },
+    { label: 'Activity inbox', href: '/notifications', icon: Bell },
   ]},
   { label: 'Learners', items: [
     { label: 'Student ledgers', href: '/students', icon: Users },
@@ -53,7 +55,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const authRoute = pathname === '/login' || pathname === '/signup' || pathname === '/forgot-password' || pathname === '/reset-password' || pathname === '/onboarding' || pathname.startsWith('/auth/') || pathname.startsWith('/mfa/');
   const publicRoute = pathname === '/support' || pathname.startsWith('/support/');
-  const portalRoute = pathname === '/workspace' || pathname === '/welcome' || pathname === '/guardian' || pathname.startsWith('/guardian/') || pathname === '/donor' || pathname.startsWith('/donor/') || pathname.startsWith('/staff/accept');
+  const portalRoute = pathname === '/workspace' || pathname === '/welcome' || pathname === '/notifications' || pathname === '/guardian' || pathname.startsWith('/guardian/') || pathname === '/donor' || pathname.startsWith('/donor/') || pathname.startsWith('/staff/accept');
   const periodsRoute = pathname === '/periods';
   const dashboardRoute = pathname === '/dashboard';
   const [open, setOpen] = useState(false);
@@ -147,6 +149,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         <div className="mobile-brand"><GraduationCap size={20} /><strong>HarambeeOne</strong></div>
         <div className="workspace-label"><span>School finance</span><strong>Bursar workspace</strong></div>
         {periods.length ? <label className="term-selector"><span>Academic period</span><select aria-label="Selected academic period" value={periodId} onChange={event => changePeriod(event.target.value)}>{periods.map(period => <option value={period.id} key={period.id}>{period.name} · {period.academic_year_name}{period.is_operational ? ' · Current' : ''}</option>)}</select><ChevronDown size={15} /></label> : <Link className="term-selector period-setup" href="/periods"><span>Academic period</span><strong>Set up calendar</strong><ChevronDown size={15}/></Link>}
+        <NotificationIndicator/>
         <Link className="quick-action" href="/payments"><ReceiptText size={17} /> Record payment</Link>
         <div className="user-area"><button className="user-menu" onClick={() => setUserOpen(value => !value)} aria-expanded={userOpen}><span>{initials}</span><div><strong>{userName}</strong><small>{userEmail || `${userRole} · Active`}</small></div><ChevronDown size={14} /></button>{userOpen && <div className="user-dropdown"><div><strong>{userName}</strong><span>{userEmail || userRole}</span></div><button onClick={signOut}><LogOut size={16}/>Sign out</button></div>}</div>
       </header>

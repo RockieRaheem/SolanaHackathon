@@ -5,7 +5,6 @@ import Link from 'next/link';
 import { Bot, CheckCircle2, Copy, ExternalLink, HandHeart, Plus, ShieldCheck, UserRoundPlus, X } from 'lucide-react';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { MetricCard, PageHeader, SectionHeader, Status } from '@/components/ui';
-import NotificationCenter from '@/components/NotificationCenter';
 import { getSelectedPeriod } from '@/lib/period';
 import { getPrimarySchool, type School } from '@/lib/school';
 import { clientFetch as fetch } from '@/lib/api/client';
@@ -321,7 +320,7 @@ export default function SupportAdmin() {
 
   const aiBlocked = pilotBlocks(pilotStatus, 'ai');
   const publicationBlocked = pilotBlocks(pilotStatus, 'public_campaign');
-  return <><NotificationCenter compact/>
+  return <>
     <PageHeader eyebrow="Learner support · Controlled assistance" title="Harambee Support" description="Refer verified arrears, review guardian-authored cases and publish only guardian-approved campaigns." actions={<div className="page-header-actions"><Link className="btn" href="/support" target="_blank">Public portal <ExternalLink size={15}/></Link>{school?.role === 'owner' && <button className="btn" onClick={() => setModal('destination')}>Payment methods</button>}<button className="btn" onClick={openCreate} disabled={!students.length}><Plus size={16}/>Staff-assisted case</button></div>}/>
     {(aiBlocked||publicationBlocked)&&<div className="pilot-restriction" role="note"><strong>Private casework remains available during this pilot.</strong>AI review and donor-portal publication are disabled. Staff can still prepare cases, capture consent, review evidence and request guardian changes privately.</div>}
     {error && <div className="form-error page-error">{error}<button onClick={() => setError('')}><X size={15}/></button></div>}

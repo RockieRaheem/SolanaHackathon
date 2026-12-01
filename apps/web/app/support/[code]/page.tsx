@@ -4,5 +4,5 @@ import StrimzSponsorship from '@/components/StrimzSponsorship';
 
 export default async function SupportCampaignPage({params}:{params:Promise<{code:string}>}) {
   const {code}=await params;
-  return <><StrimzSponsorship code={code}/><SolanaContribution code={code}/><SupportCampaign code={code}/></>;
+  return <><section id="contribute" className="support-checkout-options"><StrimzSponsorship code={code}/><SolanaContribution code={code}/></section><SupportCampaign code={code}/></>;
 }

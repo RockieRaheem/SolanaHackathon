@@ -2,7 +2,7 @@
 
 import Image from 'next/image';
 import Link from 'next/link';
-import { ArrowRight, CheckCircle2, LockKeyhole, ReceiptText, School, ShieldCheck } from 'lucide-react';
+import { ArrowRight, CheckCircle2, HeartHandshake, LockKeyhole, ReceiptText, School, ShieldCheck } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { clientFetch as fetch } from '@/lib/api/client';
 
@@ -88,6 +88,7 @@ export default function SupportCampaigns() {
         <div className="support-cards">
           {items.map(item => {
             const percentage = Math.min(100, Number(item.verified_amount) / Number(item.target_amount) * 100);
+            const isFunded = percentage >= 100;
             return <article className="support-card" key={item.public_code}>
               <div className="support-card-top"><span>{item.school}</span><em>{item.need_category.replaceAll('_', ' ')}</em></div>
               {item.learner_photo_url && <Image className="support-campaign-photo" src={item.learner_photo_url} alt={item.media_alt_text ?? 'Learner campaign photograph'} width={640} height={420} unoptimized/>}
@@ -99,7 +100,12 @@ export default function SupportCampaigns() {
                 <span><strong>{money(item.verified_amount)}</strong> verified of {money(item.target_amount)}</span>
                 {Number(item.pending_amount) > 0 && <small>{money(item.pending_amount)} awaiting verification</small>}
               </div>
-              <Link href={`/support/${item.public_code}`}>View verified record <ArrowRight size={16}/></Link>
+              <div className="support-card-actions">
+                <Link className="support-donate-action" href={`/support/${item.public_code}${isFunded ? '' : '#contribute'}`}>
+                  {isFunded ? <CheckCircle2 size={17}/> : <HeartHandshake size={17}/>} {isFunded ? 'View funded campaign' : 'Donate now'}
+                </Link>
+                {!isFunded && <Link className="support-record-action" href={`/support/${item.public_code}`}>View details <ArrowRight size={15}/></Link>}
+              </div>
             </article>;
           })}
         </div>
